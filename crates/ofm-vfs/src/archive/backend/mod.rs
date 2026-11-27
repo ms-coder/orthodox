@@ -19,6 +19,7 @@ use super::limits::ArchiveLimits;
 use super::password::PasswordProvider;
 use super::reader::ArchiveReader;
 
+pub(crate) mod multistream;
 pub mod sevenz;
 pub mod stream;
 pub mod tar;

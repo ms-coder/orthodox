@@ -981,7 +981,15 @@ fn tar_suite(name: &'static str, format: ArchiveFormat, quick: u64) {
         if format == ArchiveFormat::Tar {
             return data;
         }
-        let mut packed = tars::compress(format, &data);
+        // Some cases are several streams, as `pbzip2` or `cat` write them.
+        let mut packed = if rng.chance(25) {
+            let cut = rng.below(data.len() + 1);
+            let mut streams = tars::compress(format, &data[..cut]);
+            streams.extend(tars::compress(format, &data[cut..]));
+            streams
+        } else {
+            tars::compress(format, &data)
+        };
         // A third of the cases damage the compressed stream itself.
         if rng.chance(33) {
             fuzz::mutate(rng, &mut packed, &data, tars::DICT);

@@ -1,5 +1,5 @@
 //! tar backend: tar, tar.gz, tar.bz2, tar.xz, tar.zst (T6.1). Crates `tar`, `flate2`, `bzip2`,
-//! `lzma-rust2` (xz), `zstd` (+ `zstd-safe` for the window cap).
+//! `lzma-rust2` (xz), `zstd`; decompression is in [`super::multistream`].
 //!
 //! The index is one sequential pass (no seeking in compressed streams). The inner tar header is
 //! verified by checksum at open, so a compressed stream that is not a tar never reaches this
@@ -7,9 +7,8 @@
 //! the affected entry. `visit` re-opens the stream and walks it once, in archive order.
 //! Hardlinks carry no data of their own; their stream is the target's data, delivered in a
 //! second sequential pass (the `ArchiveReader` contract explicitly allows that for sequential
-//! backends). xz dictionary memory is capped with `XzReader::new_mem_limit` and the zstd window
-//! with a frame-header check, both from `ArchiveLimits::max_codec_memory`
-//! (`LimitExceeded(CodecMemory)`).
+//! backends). xz dictionary memory and the zstd window of every stream are capped at
+//! `ArchiveLimits::max_codec_memory` (`LimitExceeded(CodecMemory)`).
 
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStringExt;
@@ -19,7 +18,7 @@ use std::sync::Arc;
 use ofm_core::CancelToken;
 
 use crate::archive::EntrySafety;
-use crate::archive::error::{ArchiveError, LimitKind};
+use crate::archive::error::ArchiveError;
 use crate::archive::format::{ArchiveFormat, tar_header_checksum_ok};
 use crate::archive::index::{
     ArchiveEntry, ArchiveEntryKind, ArchiveIndex, EntryId, IndexBuilder, RawEntry,
@@ -27,6 +26,7 @@ use crate::archive::index::{
 use crate::archive::limits::ArchiveLimits;
 use crate::archive::reader::{ArchiveReader, VisitFn};
 
+use super::multistream::{Codec, MultiStream};
 use super::stream::{EntryStream, Fused, catch_panic, drain, map_io};
 
 struct TarReader {
@@ -126,23 +126,20 @@ fn tar_raw_entry(entry: &tar::Entry<'_, impl Read>, path: &Path) -> Result<RawEn
     Ok(raw)
 }
 
-/// Opens the (possibly decompressed) tar byte stream with codec memory caps applied. The stream
-/// is [`Fused`]: indexing, visiting and format probing all reach the decoder through it.
+/// Opens the (possibly decompressed) tar byte stream with codec memory caps applied. Compressed
+/// files may hold several streams ([`MultiStream`]). The result is [`Fused`]: indexing, visiting
+/// and format probing all reach the decoder through it.
 pub(crate) fn open_tar_stream(
     path: &Path,
     format: ArchiveFormat,
     limits: &ArchiveLimits,
 ) -> Result<Box<dyn Read>, ArchiveError> {
-    let file = std::fs::File::open(path).map_err(|e| ArchiveError::io(path, e))?;
-    let max_kb = u32::try_from(limits.max_codec_memory / 1024)
-        .unwrap_or(u32::MAX)
-        .max(1);
-    let stream: Box<dyn Read> = match format {
-        ArchiveFormat::Tar => Box::new(file),
-        ArchiveFormat::TarGz => Box::new(flate2::read::GzDecoder::new(file)),
-        ArchiveFormat::TarBz2 => Box::new(bzip2::read::BzDecoder::new(file)),
-        ArchiveFormat::TarXz => Box::new(lzma_rust2::XzReader::new_mem_limit(file, false, max_kb)),
-        ArchiveFormat::TarZst => zstd_stream(file, limits, path)?,
+    let codec = match format {
+        ArchiveFormat::Tar => None,
+        ArchiveFormat::TarGz => Some(Codec::Gzip),
+        ArchiveFormat::TarBz2 => Some(Codec::Bzip2),
+        ArchiveFormat::TarXz => Some(Codec::Xz),
+        ArchiveFormat::TarZst => Some(Codec::Zstd),
         other => {
             return Err(ArchiveError::Unsupported {
                 archive: path.to_owned(),
@@ -150,88 +147,12 @@ pub(crate) fn open_tar_stream(
             });
         }
     };
+    let file = std::fs::File::open(path).map_err(|e| ArchiveError::io(path, e))?;
+    let stream: Box<dyn Read> = match codec {
+        Some(codec) => Box::new(MultiStream::new(file, codec, limits, path)),
+        None => Box::new(file),
+    };
     Ok(Box::new(Fused::new(stream)))
-}
-
-/// zstd window cap: parse the frame header (magic, frame header descriptor, window descriptor)
-/// from the first bytes, refuse frames whose window exceeds `max_codec_memory`, then replay the
-/// peeked bytes into the streaming decoder.
-fn zstd_stream(
-    mut file: std::fs::File,
-    limits: &ArchiveLimits,
-    path: &Path,
-) -> Result<Box<dyn Read>, ArchiveError> {
-    let mut head = [0u8; 18];
-    let mut filled = 0;
-    while filled < head.len() {
-        match file.read(&mut head[filled..]) {
-            Ok(0) => break,
-            Ok(n) => filled += n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(ArchiveError::io(path, e)),
-        }
-    }
-    if let Some(window) = zstd_frame_window(&head[..filled])
-        && window > limits.max_codec_memory
-    {
-        return Err(ArchiveError::LimitExceeded {
-            archive: path.to_owned(),
-            kind: LimitKind::CodecMemory,
-        });
-    }
-    let decoder =
-        zstd::stream::read::Decoder::new(PrependReader::new(head[..filled].to_vec(), file))
-            .map_err(|e| map_io(path, e))?;
-    Ok(Box::new(decoder))
-}
-
-/// Window size declared by a zstd frame header (`None` when unparseable; the decoder will
-/// reject a truly broken frame itself).
-fn zstd_frame_window(buf: &[u8]) -> Option<u64> {
-    if buf.len() < 6 || buf[0..4] != [0x28, 0xB5, 0x2F, 0xFD] {
-        return None;
-    }
-    let fhd = buf[4];
-    let single_segment = fhd & 0x20 != 0;
-    let dict_flag = fhd & 0x03;
-    let fcs_flag = (fhd >> 6) & 0x03;
-    let mut pos = 5usize;
-    let window = if single_segment {
-        None
-    } else {
-        let wd = *buf.get(pos)?;
-        pos += 1;
-        let log = 10 + u32::from(wd >> 3);
-        let base = 1u64.checked_shl(log)?;
-        Some(base + u64::from(wd & 7) * (base / 8))
-    };
-    pos += match dict_flag {
-        0x01 => 1usize,
-        0x02 => 2,
-        0x03 => 4,
-        _ => 0,
-    };
-    let fcs_size = match (fcs_flag, single_segment) {
-        (0, true) => 1,
-        (0, false) => 0,
-        (1, _) => 2,
-        (2, _) => 4,
-        _ => 8,
-    };
-    match window {
-        Some(w) => Some(w),
-        None => {
-            // Single-segment: the window equals the frame content size.
-            let fcs = match fcs_size {
-                1 => u64::from(*buf.get(pos)?),
-                2 => u64::from(u16::from_le_bytes(buf.get(pos..pos + 2)?.try_into().ok()?)) + 256,
-                4 => u64::from(u32::from_le_bytes(buf.get(pos..pos + 4)?.try_into().ok()?)),
-                8 => u64::from_le_bytes(buf.get(pos..pos + 8)?.try_into().ok()?),
-                _ => return None,
-            };
-            Some(fcs)
-        }
-    }
 }
 
 /// Reads and validates the first tar block, returning a reader positioned at the archive start
@@ -443,31 +364,6 @@ impl TarReader {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn zstd_window_header_parsing() {
-        // Minimal synthetic frames: magic + fhd + window descriptor.
-        let frame = |fhd: u8, wd: u8| {
-            [
-                0x28, 0xB5, 0x2F, 0xFD, fhd, wd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            ]
-        };
-        // Not single segment, window descriptor 0 -> windowLog 10 -> 1 KiB.
-        assert_eq!(zstd_frame_window(&frame(0x00, 0x00)), Some(1024));
-        // windowLog 20 base + add 7 * base/8.
-        let wd = 10 << 3 | 7;
-        assert_eq!(
-            zstd_frame_window(&frame(0x00, wd)),
-            Some((1 << 20) + 7 * (1 << 20) / 8)
-        );
-        // Single segment, fcs flag 1 (2-byte fcs at offset 5); stored value is FCS - 256.
-        let mut f = frame(0x40 | 0x20, 0);
-        f[5..7].copy_from_slice(&300u16.to_le_bytes());
-        assert_eq!(zstd_frame_window(&f), Some(556));
-        // Garbage / short input.
-        assert_eq!(zstd_frame_window(&[0u8; 6]), None);
-        assert_eq!(zstd_frame_window(&[]), None);
-    }
 
     #[test]
     fn prepend_reader_replays_head() {
