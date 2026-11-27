@@ -78,10 +78,6 @@ impl Write for Capped {
 
 /// Everything the app does with an archive: detect, index, list every directory, read entries.
 fn drive(path: &Path, rng: &mut Rng) -> String {
-    // A visitor that swallows a read error makes the backend read the decoder again. With
-    // bzip2 that aborts the process (see `bzip2_read_after_error_does_not_abort`), so the
-    // fuzzer only does it for inputs without a bzip2 stream.
-    let bzip2 = std::fs::read(path).unwrap().windows(3).any(|w| w == b"BZh");
     let cancel = CancelToken::new();
     let limits = ArchiveLimits::default();
     let detected = detect_format(path);
@@ -165,12 +161,10 @@ fn drive(path: &Path, rng: &mut Rng) -> String {
         let id = *rng.pick(&ids);
         // Partial reads: a visitor that stops early must not confuse the backend.
         let result = if rng.chance(50) {
-            reader.visit(&[id], &cancel, &mut |entry, data| {
-                let mut small = [0u8; 7];
-                match data.read(&mut small) {
-                    Err(e) if bzip2 => Err(ArchiveError::io(&entry.path, e)),
-                    _ => Ok(()),
-                }
+            reader.visit(&[id], &cancel, &mut |_, data| {
+                // A swallowed error: the backend then drains the failed stream.
+                let _ = data.read(&mut [0u8; 7]);
+                Ok(())
             })
         } else {
             reader
@@ -761,6 +755,31 @@ mod sevens {
         out
     }
 
+    /// One file `m` of `size` declared bytes whose packed data goes through the bzip2 coder.
+    pub fn bzip2_member(packed: &[u8], size: u64) -> Vec<u8> {
+        let mut h = vec![0x01, 0x04, 0x06, 0x00, 0x01, 0x09];
+        num(&mut h, packed.len() as u64);
+        // UnpackInfo: one folder, one coder with the 3-byte id of bzip2.
+        h.extend([
+            0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x03, 0x04, 0x02, 0x02, 0x0C,
+        ]);
+        num(&mut h, size);
+        // End of UnpackInfo, an empty SubStreamsInfo, end of streams; FilesInfo with one file.
+        h.extend([0x00, 0x08, 0x00, 0x00, 0x05, 0x01]);
+        property(&mut h, 0x11, &[0, b'm', 0, 0, 0]);
+        h.extend([0x00, 0x00]);
+
+        let mut out = vec![0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0, 4, 0, 0, 0, 0];
+        out.extend((packed.len() as u64).to_le_bytes());
+        out.extend((h.len() as u64).to_le_bytes());
+        out.extend(crc32(&h).to_le_bytes());
+        let start = crc32(&out[12..32]);
+        out[8..12].copy_from_slice(&start.to_le_bytes());
+        out.extend(packed);
+        out.extend(h);
+        out
+    }
+
     pub fn plain() -> Vec<Vec<u8>> {
         const LINK: u32 = 0x8000 | (0o120777 << 16);
         const REG: u32 = 0x8000 | (0o100644 << 16);
@@ -1069,38 +1088,89 @@ fn zip_with_raw_bzip2_member() -> Vec<u8> {
     out
 }
 
+/// A tar.bz2 of one file spanning several bzip2 blocks. `damaged` empties the symbol map of
+/// the second block: the tar header in the first block still decodes, then the
+/// stream fails in a state that the decoder cannot be called in again.
+fn tar_bz2(damaged: bool) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    let data = noise(250_000);
+    let mut header = tar::Header::new_gnu();
+    header.set_size(data.len() as u64);
+    header.set_mode(0o644);
+    tar.append_data(&mut header, "m", data.as_slice()).unwrap();
+    let mut out = tars::compress(ArchiveFormat::TarBz2, &tar.into_inner().unwrap());
+    if damaged {
+        // Blocks are bit aligned: search for the 48-bit block magic.
+        let bit = |d: &[u8], i: usize| u64::from(d[i / 8] >> (7 - i % 8) & 1);
+        let mut window = 0u64;
+        let second = (0..out.len() * 8)
+            .filter(|&i| {
+                window = (window << 1 | bit(&out, i)) & 0xFFFF_FFFF_FFFF;
+                window == 0x3141_5926_5359
+            })
+            .nth(1)
+            .expect("two blocks");
+        // After the magic: CRC (32 bits), "randomised" (1), pointer (24), then the 16-bit map
+        // of used byte ranges. An empty map is invalid.
+        for i in second + 58..second + 74 {
+            out[i / 8] &= !(0x80 >> (i % 8));
+        }
+    }
+    out
+}
+
+const BZIP2_CASES: [&str; 3] = ["zip", "7z", "tar.bz2"];
+
 /// Child half of the test below: read a member, ignore the error (as a "skip this file" answer
 /// would) and let the backend drain the stream.
 #[test]
 #[ignore = "helper process of bzip2_read_after_error_does_not_abort"]
 fn bzip2_abort_child() {
+    let Some(case) = std::env::var_os("OFM_BZIP2_CASE") else {
+        return;
+    };
+    let case = case.to_str().unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("bad.zip");
-    std::fs::write(&path, zip_with_raw_bzip2_member()).unwrap();
+    let path = dir.path().join("bad");
+    let bytes = match case {
+        "zip" => zip_with_raw_bzip2_member(),
+        "7z" => sevens::bzip2_member(&BZIP2_ABORT, 5000),
+        // Indexed while intact: a damaged stream does not get past indexing.
+        _ => tar_bz2(false),
+    };
+    std::fs::write(&path, bytes).unwrap();
     let passwords = PasswordSource::none();
     let cancel = CancelToken::new();
     let mut reader = open_archive(&path, &passwords, &ArchiveLimits::default(), &cancel).unwrap();
     let ids = reader.index().select(&[PathBuf::new()]);
+    if case == "tar.bz2" {
+        std::fs::write(&path, tar_bz2(true)).unwrap();
+    }
     let mut read_failed = false;
     let result = reader.visit(&ids, &cancel, &mut |_, data| {
         read_failed = std::io::copy(data, &mut std::io::sink()).is_err();
+        // And once more, like a retry.
+        assert!(!read_failed || data.read(&mut [0; 64]).is_err());
         Ok(())
     });
     assert!(read_failed, "the member must be unreadable");
+    assert!(result.is_err(), "the damage must be reported");
     eprintln!("survived: {result:?}");
 }
 
 #[test]
-#[ignore = "BUG: libbz2-rs-sys panics in an extern fn (process abort) when a damaged bzip2 stream is read again after its error"]
 fn bzip2_read_after_error_does_not_abort() {
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["bzip2_abort_child", "--exact", "--ignored", "--nocapture"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "child died: {:?}\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
+    for case in BZIP2_CASES {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["bzip2_abort_child", "--exact", "--ignored", "--nocapture"])
+            .env("OFM_BZIP2_CASE", case)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stderr.contains("survived"),
+            "{case}: child died: {:?}\n{stderr}",
+            output.status
+        );
+    }
 }

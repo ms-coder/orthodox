@@ -27,7 +27,7 @@ use crate::archive::index::{
 use crate::archive::limits::ArchiveLimits;
 use crate::archive::reader::{ArchiveReader, VisitFn};
 
-use super::stream::{EntryStream, catch_panic, drain, map_io};
+use super::stream::{EntryStream, Fused, catch_panic, drain, map_io};
 
 struct TarReader {
     path: PathBuf,
@@ -126,7 +126,8 @@ fn tar_raw_entry(entry: &tar::Entry<'_, impl Read>, path: &Path) -> Result<RawEn
     Ok(raw)
 }
 
-/// Opens the (possibly decompressed) tar byte stream with codec memory caps applied.
+/// Opens the (possibly decompressed) tar byte stream with codec memory caps applied. The stream
+/// is [`Fused`]: indexing, visiting and format probing all reach the decoder through it.
 pub(crate) fn open_tar_stream(
     path: &Path,
     format: ArchiveFormat,
@@ -136,19 +137,20 @@ pub(crate) fn open_tar_stream(
     let max_kb = u32::try_from(limits.max_codec_memory / 1024)
         .unwrap_or(u32::MAX)
         .max(1);
-    match format {
-        ArchiveFormat::Tar => Ok(Box::new(file)),
-        ArchiveFormat::TarGz => Ok(Box::new(flate2::read::GzDecoder::new(file))),
-        ArchiveFormat::TarBz2 => Ok(Box::new(bzip2::read::BzDecoder::new(file))),
-        ArchiveFormat::TarXz => Ok(Box::new(lzma_rust2::XzReader::new_mem_limit(
-            file, false, max_kb,
-        ))),
-        ArchiveFormat::TarZst => zstd_stream(file, limits, path),
-        other => Err(ArchiveError::Unsupported {
-            archive: path.to_owned(),
-            what: format!("format {other:?} is not a tar variant"),
-        }),
-    }
+    let stream: Box<dyn Read> = match format {
+        ArchiveFormat::Tar => Box::new(file),
+        ArchiveFormat::TarGz => Box::new(flate2::read::GzDecoder::new(file)),
+        ArchiveFormat::TarBz2 => Box::new(bzip2::read::BzDecoder::new(file)),
+        ArchiveFormat::TarXz => Box::new(lzma_rust2::XzReader::new_mem_limit(file, false, max_kb)),
+        ArchiveFormat::TarZst => zstd_stream(file, limits, path)?,
+        other => {
+            return Err(ArchiveError::Unsupported {
+                archive: path.to_owned(),
+                what: format!("format {other:?} is not a tar variant"),
+            });
+        }
+    };
+    Ok(Box::new(Fused::new(stream)))
 }
 
 /// zstd window cap: parse the frame header (magic, frame header descriptor, window descriptor)
