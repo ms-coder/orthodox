@@ -144,6 +144,12 @@ pub fn resolve(ctx: &AppContext, kind: WindowKind, chord: KeyChord) -> Option<Co
         WindowKind::Main if ctx.modal_open() => keymap.resolve_in(KeyContext::Dialog, chord),
         // The VTE terminal is a text surface: only `global` chords (Ctrl+O, F10, Ctrl+J, ...).
         WindowKind::Main if ctx.terminal_focused() => keymap.resolve_in(KeyContext::Global, chord),
+        // Terminal view with the focus on the command line: the panels are hidden, so no panel
+        // command may run. Only `cmdline.*` (the line is visible) and `global` chords remain.
+        WindowKind::Main if terminal_view(ctx) => keymap
+            .resolve_main(chord, ctx.cmdline_has_text())
+            .filter(|c| c.as_str().starts_with("cmdline."))
+            .or_else(|| keymap.lookup(KeyContext::Global, chord)),
         WindowKind::Main => keymap.resolve_main(chord, ctx.cmdline_has_text()),
         // A dialog over the viewer window (search, go to, encoding): with an older libadwaita the
         // window's controller sees the dialog's keys first, so resolve them as dialog keys.
@@ -151,6 +157,11 @@ pub fn resolve(ctx: &AppContext, kind: WindowKind, chord: KeyChord) -> Option<Co
         WindowKind::Viewer => keymap.resolve_in(KeyContext::Viewer, chord),
         WindowKind::Dialog => keymap.resolve_in(KeyContext::Dialog, chord),
     }
+}
+
+/// Whether the terminal is shown in place of the panels (Ctrl+O, a running program).
+fn terminal_view(ctx: &AppContext) -> bool {
+    crate::terminal::handle(ctx).is_some_and(|t| t.is_visible())
 }
 
 /// Text-entry exception (invariant 5): when an editable widget has focus, plain typing and
@@ -204,7 +215,7 @@ fn empty_cmdline_releases(
         && chord.mods == ofm_core::Mods::default()
         && !ctx.modal_open()
         && !ctx.cmdline_has_text()
-        && !crate::terminal::handle(ctx).is_some_and(|t| t.is_visible())
+        && !terminal_view(ctx)
         && focus.is_some_and(|f| crate::cmdline::owns_focus(ctx, f))
         && resolve(ctx, kind, chord).is_some()
 }

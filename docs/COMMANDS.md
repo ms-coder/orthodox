@@ -13,8 +13,12 @@ Non-numpad laptops (T8.12): besides the Gray chords, every preset has a non-keyp
 for each selection command. Select / deselect by mask are `Ctrl+=` / `Ctrl+-` in far and mc
 (where `Alt+letter` starts a quick search) and `Alt+M` / `Alt+Shift+M` in tc. All presets:
 `Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all, `Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
-is empty and the panels are shown; once the line has text (or in the terminal view), `Space` belongs to it (the `[cmdline]` section wins, as for
+is empty and the panels are shown; once the line has text (or in the terminal view), `Space` belongs to it or to the shell (the `[cmdline]` section wins, as for
 `Tab`).
+
+Terminal view (panels hidden): while the terminal has the focus only `global` commands run and every
+other key goes to the shell; while the command line has the focus only `cmdline.*` and `global`
+commands run. Panel commands never act on hidden panels.
 
 Preset notes (M9, F29): key sequences do not exist (ADR-0005), so mc's Ctrl+X chords map to the
 closest single chord (C-x q quick view → `Ctrl+Q`, C-x ! external panelize → `Ctrl+Alt+P`,

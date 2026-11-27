@@ -103,8 +103,12 @@ T4.1 tests the snippets with real shells).
 
 Toggles **only the panels area** (`win.panels` visibility): hidden, the terminal expands into its
 space (the `terminal_slot` content is always present; showing is not re-spawning). The command
-line row, menu bar and F-key bar stay visible (Far behaviour: read output and keep typing
-commands); focus that was on a now-hidden panel moves to the command line entry. Running a
+line row, menu bar and F-key bar stay visible. Ctrl+O gives the focus to the terminal, so every
+non-`global` key reaches the shell (amended in M9: with the focus on the command line, panel
+commands acted on the hidden panels and typing got lost); only with text already in the command
+line does the focus stay there. A command run from the command line leaves the focus on it (Far
+behaviour: read output and keep typing commands). In the terminal view only `cmdline.*` and
+`global` commands run when the focus is not in the terminal. Running a
 command from the command line calls `TerminalHandle::show()` (output must be visible); when the
 panels come back after the command ends is governed by a setting
 (`[terminal] return_to_panels`, default: never — Ctrl+O brings them back; the key lands with the

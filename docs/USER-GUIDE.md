@@ -27,7 +27,10 @@ Contents: [Concepts](#concepts) | [Everyday tasks](#everyday-tasks) | [Themes](#
 ### Command line and terminal
 
 - Type, and the text goes to the command line under the panels. `Enter` runs it in the folder of the active panel.
-- `Ctrl+O` hides the panels and shows the full terminal.
+- `Ctrl+O` hides the panels and shows the full terminal. Your keys go to the shell (so `Tab` and
+  `Ctrl+R` are the shell's own); only the keys of the "global" table below still belong to OFM.
+  `Ctrl+O` brings the panels back. If the command line already holds text, the keys stay there.
+- A command run from the command line also shows the terminal; the focus stays on the command line.
 - With bash, zsh and fish the terminal and the active panel follow each other when you change folder.
   Other shells run, but they do not follow.
 - Quick search: `Alt+letter` (Far and mc keys) or a plain letter (Total Commander keys).
