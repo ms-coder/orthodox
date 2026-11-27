@@ -5,6 +5,12 @@
 //! never yield more bytes than the entry declared at index time (lying header =
 //! [`LimitKind::ExceedsDeclaredSize`]).
 //!
+//! [`Fused`] sits on every decoder: after its first error the decoder is never called again.
+//! That is a safety requirement, not tidiness: `libbz2-rs-sys` panics inside an `extern fn` when
+//! a damaged stream is read again, which aborts the process and cannot be caught. Callers do
+//! read after errors (the `tar` crate skips to the next entry, a visitor may swallow an error
+//! before the backend drains), and no other codec promises to stay usable either.
+//!
 //! Every backend wraps its library calls in [`catch_panic`]: a panic in third-party parsing or
 //! decoding code is mapped to [`ArchiveError::Corrupt`] (invariant: panics never escape into the
 //! file manager).
@@ -16,6 +22,49 @@ use std::path::{Path, PathBuf};
 use ofm_core::CancelToken;
 
 use crate::archive::error::{ArchiveError, LimitKind};
+
+/// A reader that, once the wrapped reader failed, repeats that error without calling it again.
+/// `Interrupted` is not a failure.
+pub(crate) struct Fused<R> {
+    inner: R,
+    failure: Option<io::Error>,
+}
+
+impl<R> Fused<R> {
+    /// Fuse `inner`.
+    pub(crate) fn new(inner: R) -> Self {
+        Fused {
+            inner,
+            failure: None,
+        }
+    }
+}
+
+impl<R: Read> Read for Fused<R> {
+    // Only `read` is forwarded: the provided methods all go through it, so no override in the
+    // wrapped reader can get past the fuse.
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(e) = &self.failure {
+            return Err(copy_io_error(e));
+        }
+        self.inner.read(buf).inspect_err(|e| {
+            if e.kind() != io::ErrorKind::Interrupted {
+                self.failure = Some(copy_io_error(e));
+            }
+        })
+    }
+}
+
+/// `io::Error` is not `Clone`; keep what [`map_io`] and the callers look at.
+fn copy_io_error(e: &io::Error) -> io::Error {
+    if let Some(code) = e.raw_os_error() {
+        return io::Error::from_raw_os_error(code);
+    }
+    match e.get_ref().and_then(|p| p.downcast_ref::<ArchiveError>()) {
+        Some(ae) => io::Error::other(clone_error(ae)),
+        None => io::Error::new(e.kind(), e.to_string()),
+    }
+}
 
 /// Wraps one entry's decoder stream with per-read cancel checks and a hard cap of
 /// `declared + 1` bytes, so a lying header is reported before unbounded output escapes.
@@ -169,6 +218,35 @@ mod tests {
             map_io(Path::new("/a.zip"), e),
             ArchiveError::Cancelled
         ));
+    }
+
+    #[test]
+    fn fused_never_calls_a_failed_reader_again() {
+        /// `Interrupted`, one byte, an error, and a panic for any call after that.
+        struct Once(u32);
+        impl Read for Once {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.0 += 1;
+                match self.0 {
+                    1 => Err(io::ErrorKind::Interrupted.into()),
+                    2 => {
+                        buf[0] = 7;
+                        Ok(1)
+                    }
+                    3 => Err(io::Error::new(io::ErrorKind::InvalidInput, "bad data")),
+                    _ => panic!("read after error"),
+                }
+            }
+        }
+        let mut r = Fused::new(Once(0));
+        let mut out = Vec::new();
+        assert!(r.read_to_end(&mut out).is_err());
+        assert_eq!(out, [7]);
+        for _ in 0..3 {
+            let e = r.read(&mut [0; 4]).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(e.to_string(), "bad data");
+        }
     }
 
     #[test]

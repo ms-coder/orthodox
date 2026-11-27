@@ -40,6 +40,7 @@ sevenz-rust2 = { version = "0.25", default-features = false, features = [
 ] }
 
 [dev-dependencies]
+ofm-testkit = { path = "../ofm-testkit" }
 criterion = "0.8.2"
 tempfile = "3.27.0"
 proptest = "1"

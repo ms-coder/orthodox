@@ -14,7 +14,7 @@ use sevenz_rust2::{Archive, ArchiveEntry, BlockDecoder, Error as SzError, Passwo
 
 use crate::archive::error::{ArchiveError, LimitKind};
 
-use super::super::stream::{catch_panic, map_io};
+use super::super::stream::{Fused, catch_panic, map_io};
 use super::map_sevenz_err;
 
 /// A password check stops once this many CRC-verified bytes decoded correctly. More than a few
@@ -113,6 +113,9 @@ impl BlockSource<'_> {
         let mut failure = None;
         let result = catch_panic(path, || {
             Ok(decoder.for_each_entries(&mut |entry, stream| {
+                // The visitor and `drain` below share one fuse. The library's own reads after
+                // this closure stop at its block reader, which remembers the first error.
+                let stream: &mut dyn Read = &mut Fused::new(stream);
                 if cancel.is_cancelled() {
                     failure = Some(WalkFail::Visit(ArchiveError::Cancelled));
                     return Ok(false);
