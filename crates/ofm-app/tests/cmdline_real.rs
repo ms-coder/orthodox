@@ -193,8 +193,8 @@ fn history_stepping_restores_the_draft() {
 }
 
 /// F10: with an empty command line Space marks the entry under the cursor and moves down like
-/// Ins (also when the emptied entry still has the focus); with text it types a space; the quick
-/// search bar takes spaces too.
+/// Ins (also when the emptied entry still has the focus); with text it types a space; so do the
+/// terminal view (no panel to mark in) and the quick search bar.
 #[test]
 fn space_marks_on_an_empty_line_and_types_otherwise() {
     if !tools_available() {
@@ -216,13 +216,20 @@ fn space_marks_on_an_empty_line_and_types_otherwise() {
         "Space did not mark the entry"
     );
     s.keys(&["ctrl+Return", "Return"]); // the name under the cursor (m2) proves the move
+    // `m2` went to the shell, so the terminal view is up. A leading space is typed there, which
+    // keeps the line out of the history.
+    s.keys(&["space", "t", "r", "u", "e", "Return"]);
     // With text, Space is typed.
     s.keys(&["e", "c", "h", "o", "space", "h", "i", "Return"]);
-    // Quick search accepts a space: "d o" reaches "d one", Enter enters it.
-    s.keys(&["Home", "ctrl+s", "d", "space", "o", "Return"]);
+    // Back to the panels. Quick search accepts a space: "d o" reaches "d one", Enter enters it.
+    s.keys(&["ctrl+o", "ctrl+s", "d", "space", "o", "Return"]);
     let (commands, session, s) = quit_with_history(s);
     assert!(commands.iter().any(|c| c == "m2"), "{commands:?}");
     assert!(commands.iter().any(|c| c == "echo hi"), "{commands:?}");
+    assert!(
+        !commands.iter().any(|c| c.trim() == "true"),
+        "the leading space was not typed in the terminal view: {commands:?}"
+    );
     assert_eq!(
         session.panels[0].tabs[0].path_buf().expect("tab path"),
         s.left.join("d one"),

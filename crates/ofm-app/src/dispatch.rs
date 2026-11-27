@@ -191,7 +191,8 @@ pub fn entry_wants_key(chord: &KeyChord) -> bool {
 /// An empty command line gives up a plain `Space` that the keymap binds, even while it has the
 /// focus (F10: Space marks files until there is something to type a space into, the rule `Tab`
 /// follows). Unbound, the key is typed as usual. Other text entries (quick search, dialogs)
-/// always keep their spaces.
+/// always keep their spaces, and so does the line in the terminal view: there is no visible
+/// panel to mark in.
 fn empty_cmdline_releases(
     ctx: &AppContext,
     kind: WindowKind,
@@ -203,6 +204,7 @@ fn empty_cmdline_releases(
         && chord.mods == ofm_core::Mods::default()
         && !ctx.modal_open()
         && !ctx.cmdline_has_text()
+        && !crate::terminal::handle(ctx).is_some_and(|t| t.is_visible())
         && focus.is_some_and(|f| crate::cmdline::owns_focus(ctx, f))
         && resolve(ctx, kind, chord).is_some()
 }
