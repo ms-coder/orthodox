@@ -316,6 +316,27 @@ pub struct SearchSpec {
     pub opts: SearchOptions,
 }
 
+/// Run `search`, turning a panic into a logged error (invariant 7): "Not found" would claim the
+/// file had been searched.
+fn catch_search(
+    search: impl FnOnce() -> Result<Option<Match>, SearchError>,
+) -> (Result<Option<Match>, String>, bool) {
+    match catch_unwind(AssertUnwindSafe(search)) {
+        Ok(Ok(m)) => (Ok(m), false),
+        Ok(Err(SearchError::Cancelled)) => (Ok(None), true),
+        Ok(Err(e)) => (Err(e.to_string()), false),
+        Err(payload) => {
+            let reason = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("unknown panic");
+            tracing::error!(reason, "the viewer search panicked");
+            (Err(tr("Search failed: internal error").to_owned()), false)
+        }
+    }
+}
+
 /// Run a search on its own thread; `cancel` stops it.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_search(
@@ -332,19 +353,13 @@ pub fn spawn_search(
     let spawned = std::thread::Builder::new()
         .name("ofm-viewer-search".into())
         .spawn(move || {
-            let run = || -> Result<Option<Match>, SearchError> {
+            let (result, cancelled) = catch_search(|| {
                 let prepared = spec.needle.prepare(enc, &spec.opts)?;
                 match dir {
                     Dir::Forward => find_next(&doc, &prepared, from, &spec.opts, &cancel),
                     Dir::Backward => find_prev(&doc, &prepared, from, &spec.opts, &cancel),
                 }
-            };
-            let r = catch_unwind(AssertUnwindSafe(run)).unwrap_or(Ok(None));
-            let (result, cancelled) = match r {
-                Err(SearchError::Cancelled) => (Ok(None), true),
-                Err(e) => (Err(e.to_string()), false),
-                Ok(m) => (Ok(m), false),
-            };
+            });
             let wrapped = matches!(
                 (&result, dir),
                 (Ok(Some(m)), Dir::Forward) if m.offset < from
@@ -604,6 +619,18 @@ mod tests {
             panic!()
         };
         assert_eq!(first(&page.unwrap()), "line 5");
+    }
+
+    #[test]
+    fn a_panicking_search_is_an_error_not_a_miss() {
+        let (result, cancelled) = catch_search(|| panic!("boom"));
+        assert!(result.is_err(), "{result:?}");
+        assert!(!cancelled);
+        assert_eq!(catch_search(|| Ok(None)), (Ok(None), false));
+        assert_eq!(
+            catch_search(|| Err(SearchError::Cancelled)),
+            (Ok(None), true)
+        );
     }
 
     #[test]
