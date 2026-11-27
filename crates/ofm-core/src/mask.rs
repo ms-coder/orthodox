@@ -665,10 +665,10 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         use std::time::{Duration, Instant};
         // Too large for a mutation of the `fuzz_mask` seeds to reach: with the class text
-        // rescanned for every character, this took O(name x class) = 400 million steps, seconds
-        // per name in a debug build (minutes over a large directory in a release build).
+        // rescanned for every character, this took O(name x class) = 2 billion steps, far above
+        // the limit below in debug and release builds.
         let mask = m(&format!("*[{}]b", "a".repeat(100_000)));
-        let name = OsStr::from_bytes(&[b'a'; 4_000]);
+        let name = OsStr::from_bytes(&[b'a'; 20_000]);
         let start = Instant::now();
         assert!(!mask.is_match(name));
         assert!(
@@ -761,13 +761,13 @@ mod tests {
             b"[-a]",
             b"[--/]",
             b"[!]]",
-            b"[[a]]",
+            b"[[a]",
             b"[\xff-\xfe]",
             b"[a-zA-Z]",
             b"[!a-zA-Z]",
             b"[^a-z0-9]",
             b"[]a]",
-            b"[!]]a]",
+            b"[!]a]",
             b"[-]",
             b"[!--]",
             b"[@-~]",
@@ -810,11 +810,39 @@ mod tests {
             }
         }
         let pieces: &[&[u8]] = &[
-            b"*", b"?", b"**", b"a", b"b", b"A", b"z", b"[", b"]", b"-", b"\xff", b"a*", b"?*",
-            b"[abc]", b"[a-z]", b"[!a-c]", b"[^]]", b"[]]", b"[z-a]", b"[a-]", b"[-a]", b"[",
-            b"[ab", b"[A-Z0-9]", b"[\xff-z]", b"[[", b"[]", b"[*]", b"[?*]",
+            b"*",
+            b"?",
+            b"**",
+            b"a",
+            b"b",
+            b"A",
+            b"z",
+            b"[",
+            b"]",
+            b"-",
+            b"\xff",
+            b"a*",
+            b"?*",
+            b"[abc]",
+            b"[a-z]",
+            b"[!a-c]",
+            b"[^]]",
+            b"[]]",
+            b"[z-a]",
+            b"[a-]",
+            b"[-a]",
+            b"[",
+            b"[ab",
+            b"[A-Z0-9]",
+            b"[\xff-z]",
+            b"[[",
+            b"[]",
+            b"[*]",
+            b"[?*]",
         ];
-        let alphabet: &[&[u8]] = &[b"a", b"b", b"c", b"A", b"Z", b"]", b"[", b"-", b"\xff", b"a", b""];
+        let alphabet: &[&[u8]] = &[
+            b"a", b"b", b"c", b"A", b"Z", b"]", b"[", b"-", b"\xff", b"a", b"",
+        ];
         for seed in 0..3_000u64 {
             let mut rng = Rng(seed);
             let mut pat = Vec::new();
@@ -833,6 +861,142 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `Mask::parse` + `Mask::is_match` as they were before patterns were compiled: the brace,
+    /// `;` and `!` handling around [`naive_glob_match`]. `None` = parse error.
+    fn naive_mask_match(mask: &str, name: &[u8], ci: bool) -> Option<bool> {
+        let mut includes = Vec::new();
+        let mut excludes = Vec::new();
+        for segment in mask.split(';') {
+            let segment = segment.trim_ascii();
+            if segment.is_empty() {
+                continue;
+            }
+            let (exclude, pattern) = match segment.strip_prefix('!') {
+                Some(rest) => (true, rest),
+                None => (false, segment),
+            };
+            if pattern.is_empty() {
+                return None;
+            }
+            let mut expanded = Vec::new();
+            let mut budget = MAX_EXPANSIONS;
+            expand_braces(pattern.as_bytes(), &mut expanded, &mut budget).ok()?;
+            for pat in expanded {
+                validate_classes(&pat).ok()?;
+                if exclude {
+                    excludes.push(pat);
+                } else {
+                    includes.push(pat);
+                }
+            }
+        }
+        let hit = |p: &Vec<u8>| naive_glob_match(p, name, ci);
+        Some((includes.is_empty() || includes.iter().any(hit)) && !excludes.iter().any(hit))
+    }
+
+    #[test]
+    fn whole_masks_match_like_the_scanning_matcher() {
+        use std::os::unix::ffi::OsStrExt;
+        let pieces = [
+            "*",
+            "*",
+            "?",
+            "a",
+            "b",
+            "A",
+            "z",
+            "é",
+            "É",
+            ".",
+            "-",
+            "^",
+            "!",
+            ";",
+            ";!",
+            " ",
+            "{",
+            "}",
+            ",",
+            "{a,b}",
+            "{*.A,?b}",
+            "{a{b,c},d}",
+            "[",
+            "]",
+            "[abc]",
+            "[a-z]",
+            "[A-Z]",
+            "[!a-c]",
+            "[^b]",
+            "[]]",
+            "[!]a]",
+            "[z-a]",
+            "[a-]",
+            "[é]",
+            "[!é]",
+            "[{]",
+            "[a,b]",
+        ];
+        let name_pieces: &[&[u8]] = &[
+            b"a",
+            b"b",
+            b"c",
+            b"d",
+            b"A",
+            b"B",
+            b"Z",
+            b".",
+            b"-",
+            b"]",
+            b"[",
+            b"{",
+            b",",
+            b"!",
+            b" ",
+            b"\xc3",
+            b"\xa9",
+            "é".as_bytes(),
+            "É".as_bytes(),
+            b"\xff",
+            b"\x80",
+        ];
+        let mut rng = ofm_testkit::fuzz::Rng::new(0x0F11_5EED);
+        let (mut parsed, mut hits) = (0u32, 0u32);
+        for case in 0..20_000 {
+            let text: String = (0..rng.below(8)).map(|_| *rng.pick(&pieces)).collect();
+            let names: Vec<Vec<u8>> = (0..4)
+                .map(|_| {
+                    (0..rng.below(7))
+                        .flat_map(|_| rng.pick(name_pieces).to_vec())
+                        .collect()
+                })
+                .collect();
+            for ci in [false, true] {
+                let opts = MaskOpts {
+                    case_insensitive: ci,
+                };
+                let mask = Mask::parse(&text, opts);
+                for name in &names {
+                    let new = mask
+                        .as_ref()
+                        .ok()
+                        .map(|m| m.is_match(OsStr::from_bytes(name)));
+                    assert_eq!(
+                        new,
+                        naive_mask_match(&text, name, ci),
+                        "case {case}: mask {text:?}, name {name:?}, case-insensitive {ci}"
+                    );
+                    parsed += u32::from(new.is_some());
+                    hits += u32::from(new == Some(true));
+                }
+            }
+        }
+        // The generator must exercise both outcomes, not only parse errors.
+        assert!(
+            parsed > 40_000 && hits > 5_000,
+            "{parsed} parsed, {hits} hits"
+        );
     }
 
     #[test]
