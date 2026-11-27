@@ -199,8 +199,8 @@ fn byte_variants(raw: &[u8], case_sensitive: bool) -> Vec<Vec<u8>> {
 
 /// Find the first match at offset >= `from` (wrapping to the top per `opts.wrap`).
 ///
-/// A regex that matches empty at the end of the document (`$`) is reported there, but only when
-/// `from` lies before the end.
+/// A regex that matches empty at the end of the document (`$`) is reported there; from the end
+/// itself it is only found by wrapping.
 pub fn find_next(
     doc: &Document,
     needle: &PreparedNeedle,
@@ -213,7 +213,11 @@ pub fn find_next(
         Some(m) => Ok(Some(m)),
         // Matches starting before `from`, including one that runs past it (e.g. repeating
         // "next" on the only hit of the file).
-        None if opts.wrap && from > 0 => scan::forward(doc, needle, 0, from, cancel),
+        None if opts.wrap && from > 0 => {
+            // From the very end nothing has been searched yet, so an empty match there counts.
+            let limit = if from < doc.len() { from } else { u64::MAX };
+            scan::forward(doc, needle, 0, limit, cancel)
+        }
         None => Ok(None),
     }
 }

@@ -197,6 +197,16 @@ fn backward_empty_regex_matches_progress_and_cancel() {
         from = m.offset;
     }
     assert_eq!(seen, [7, 3]);
+    // Repeating "next" on the only hit, an empty match at the end, finds it again by wrapping.
+    let end = prep(Needle::Regex("$".into()), &strict);
+    let wrap = SearchOptions {
+        case_sensitive: true,
+        wrap: true,
+    };
+    for from in [0, doc.len(), u64::MAX] {
+        let m = find_next(&doc, &end, from, &wrap, &no_cancel()).unwrap();
+        assert_eq!(m.map(|m| m.offset), Some(doc.len()), "from {from}");
+    }
     let cancel = CancelToken::new();
     cancel.cancel();
     let err = find_prev(&doc, &n, doc.len(), &strict, &cancel).unwrap_err();
