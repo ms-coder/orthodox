@@ -15,7 +15,7 @@ use zip::result::ZipError;
 use crate::archive::error::{ArchiveError, LimitKind};
 use crate::archive::password::{MAX_PASSWORD_ATTEMPTS, PasswordProvider};
 
-use super::super::stream::{EntryStream, map_io};
+use super::super::stream::{EntryStream, Fused, map_io};
 use super::map_zip_err;
 
 /// A check stops once this many bytes passed their CRC/MAC.
@@ -119,7 +119,7 @@ fn check(
         if cancel.is_cancelled() {
             return Err(ArchiveError::Cancelled);
         }
-        let mut file = match ctx.zip.by_index_decrypt(c.zip_i, password.as_bytes()) {
+        let file = match ctx.zip.by_index_decrypt(c.zip_i, password.as_bytes()) {
             Ok(file) => file,
             Err(ZipError::InvalidPassword) if n == 0 => return Ok(Check::Rejected),
             Err(ZipError::InvalidPassword) => continue,
@@ -128,6 +128,7 @@ fn check(
         if c.size == 0 {
             continue;
         }
+        let mut file = Fused::new(file);
         let mut stream = EntryStream::new(&mut file, cancel, path, c.size);
         match read_to_end(&mut stream) {
             Ok(total) if total == c.size => {

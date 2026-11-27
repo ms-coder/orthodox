@@ -137,3 +137,78 @@ fn empty_needle_and_invalid_regex_are_errors_not_panics() {
         assert!(matches!(res, Err(SearchError::Regex(_))), "pattern {bad:?}");
     }
 }
+
+#[test]
+fn backward_finds_overlapping_occurrences_across_window_boundaries() {
+    let (_d, doc) = doc_with(&vec![b'a'; 2 * SEARCH_CHUNK + 10]);
+    let strict = SearchOptions::strict();
+    let n = prep(Needle::Text("aaaa".into()), &strict);
+    let last_start = doc.len() - 4;
+    for from in [
+        2,
+        SEARCH_CHUNK as u64 - 1,
+        SEARCH_CHUNK as u64 + 12,
+        doc.len(),
+    ] {
+        let m = find_prev(&doc, &n, from, &strict, &no_cancel())
+            .unwrap()
+            .unwrap();
+        assert_eq!(m.offset, (from - 1).min(last_start), "from {from}");
+    }
+}
+
+#[test]
+fn anchors_see_the_bytes_before_a_window_or_start_offset() {
+    let (_d, doc) = doc_with(&vec![b'x'; 2 * SEARCH_CHUNK + 10]);
+    let strict = SearchOptions::strict();
+    for pattern in ["^x", "\\bx"] {
+        let n = prep(Needle::Regex(pattern.into()), &strict);
+        // Neither the start offset nor a window start is the start of the text or of a word.
+        let next = find_next(&doc, &n, 1, &strict, &no_cancel()).unwrap();
+        assert_eq!(next, None, "{pattern}");
+        let prev = find_prev(&doc, &n, doc.len(), &strict, &no_cancel()).unwrap();
+        assert_eq!(prev.map(|m| m.offset), Some(0), "{pattern}");
+    }
+}
+
+#[test]
+fn backward_regex_run_longer_than_a_window_is_found_at_its_start() {
+    let mut data = vec![b'a'; 3 * SEARCH_CHUNK];
+    data[0] = b'b';
+    let (_d, doc) = doc_with(&data);
+    let strict = SearchOptions::strict();
+    let n = prep(Needle::Regex("a+".into()), &strict);
+    let m = find_prev(&doc, &n, doc.len(), &strict, &no_cancel())
+        .unwrap()
+        .unwrap();
+    assert_eq!(m.offset, 1);
+}
+
+#[test]
+fn backward_empty_regex_matches_progress_and_cancel() {
+    let (_d, doc) = doc_with(b"one\ntwo\n");
+    let strict = SearchOptions::strict();
+    let n = prep(Needle::Regex("(?m)$".into()), &strict);
+    let mut from = doc.len();
+    let mut seen = Vec::new();
+    while let Some(m) = find_prev(&doc, &n, from, &strict, &no_cancel()).unwrap() {
+        assert!(m.offset < from);
+        seen.push(m.offset);
+        from = m.offset;
+    }
+    assert_eq!(seen, [7, 3]);
+    // Repeating "next" on the only hit, an empty match at the end, finds it again by wrapping.
+    let end = prep(Needle::Regex("$".into()), &strict);
+    let wrap = SearchOptions {
+        case_sensitive: true,
+        wrap: true,
+    };
+    for from in [0, doc.len(), u64::MAX] {
+        let m = find_next(&doc, &end, from, &wrap, &no_cancel()).unwrap();
+        assert_eq!(m.map(|m| m.offset), Some(doc.len()), "from {from}");
+    }
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let err = find_prev(&doc, &n, doc.len(), &strict, &cancel).unwrap_err();
+    assert!(matches!(err, SearchError::Cancelled));
+}

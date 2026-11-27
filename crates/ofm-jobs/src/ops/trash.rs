@@ -322,6 +322,14 @@ mod tests {
     use ofm_testkit::tree::raw_name;
     use std::os::unix::fs::PermissionsExt;
 
+    /// The tests on a second filesystem create and remove the trash directories at its mount
+    /// root, which every such test shares: only one of them may run at a time.
+    static MOUNT_ROOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn lock_mount_root() -> std::sync::MutexGuard<'static, ()> {
+        MOUNT_ROOT.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Removes a directory we created outside the temp dirs (mount roots).
     struct Cleanup(PathBuf);
     impl Drop for Cleanup {
@@ -475,6 +483,7 @@ mod tests {
 
     #[test]
     fn other_mount_uses_topdir_trash_with_relative_path() {
+        let _mount_root = lock_mount_root();
         let Some(pair) = two_filesystems() else {
             eprintln!("SKIP: no second filesystem");
             return;
@@ -518,6 +527,7 @@ mod tests {
 
     #[test]
     fn sticky_shared_trash_dir_is_preferred() {
+        let _mount_root = lock_mount_root();
         let Some(pair) = two_filesystems() else {
             eprintln!("SKIP: no second filesystem");
             return;

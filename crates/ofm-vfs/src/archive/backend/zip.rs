@@ -32,7 +32,7 @@ use crate::archive::index::{ArchiveEntryKind, ArchiveIndex, EntryId, IndexBuilde
 use crate::archive::limits::ArchiveLimits;
 use crate::archive::reader::{ArchiveReader, VisitFn};
 
-use super::stream::{EntryStream, catch_panic, drain, map_io};
+use super::stream::{EntryStream, Fused, catch_panic, drain, map_io};
 
 mod password;
 
@@ -118,9 +118,11 @@ pub fn open<'p>(
             continue;
         }
         targets.push(catch_panic(path, || {
-            let mut f = zf.by_index(i).map_err(|e| map_zip_err(path, e))?;
+            let f = zf.by_index(i).map_err(|e| map_zip_err(path, e))?;
             let mut buf = Vec::with_capacity(f.size().min(MAX_SYMLINK_TARGET) as usize);
-            f.read_to_end(&mut buf).map_err(|e| map_io(path, e))?;
+            Fused::new(f)
+                .read_to_end(&mut buf)
+                .map_err(|e| map_io(path, e))?;
             Ok(Some(PathBuf::from(OsString::from_vec(buf))))
         })?);
     }
@@ -285,7 +287,9 @@ impl ArchiveReader for ZipReader<'_> {
                     continue;
                 };
                 let locked = self.candidate(id);
-                let mut zf = self.open_entry(zip_i as usize, locked, &archive, cancel)?;
+                // Fused here: the `zip` crate has no fuse above its decoders.
+                let mut zf =
+                    Fused::new(self.open_entry(zip_i as usize, locked, &archive, cancel)?);
                 let mut stream = EntryStream::new(&mut zf, cancel, &archive, size);
                 f(entry, &mut stream)?;
                 let seen = stream.bytes_read();
