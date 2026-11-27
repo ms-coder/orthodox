@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=OFM
+GenericName=File Manager
+Comment=Keyboard-first two-panel file manager
+Exec=ofm %F
+Icon=io.github.mscoder.Ofm
+Terminal=false
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=io.github.mscoder.Ofm
+Categories=System;FileTools;FileManager;
+Keywords=file;manager;commander;panel;orthodox;copy;
