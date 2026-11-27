@@ -1,6 +1,9 @@
 //! T9.3 robustness: mutation fuzzing of the viewer backend (F21) — detection, decoding, line
-//! index, wrapping, hex, search and preview, with every encoding. Quick by default;
-//! `OFM_FUZZ_SECS=600` for the long run (see `docs/ROBUSTNESS.md`).
+//! index, wrapping, hex, search and preview, with every encoding.
+//!
+//! The default run is a fixed, deterministic number of cases taking a few seconds in a debug
+//! build. Long run: `OFM_FUZZ_SECS=600 cargo test -p ofm-viewer --test fuzz_viewer fuzz_viewer
+//! -- --nocapture`. `OFM_FUZZ_SEED` changes the seed, `OFM_FUZZ_DIR` says where findings go.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
@@ -156,22 +159,9 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             Needle::Hex(v) => Some(v.clone()),
             _ => None,
         };
-        let empty_regex = match &needle {
-            Needle::Regex(p) => regex::bytes::Regex::new(p).is_ok_and(|re| {
-                [&b""[..], b"a", b" ", b"a\0", data]
-                    .iter()
-                    .any(|s| re.find_iter(s).any(|m| m.is_empty()))
-            }),
-            _ => false,
-        };
         let Ok(prepared) = needle.prepare(encoding, &options) else {
             continue;
         };
-        // Known UTF-16 bugs (reproduced by the ignored tests below): skip their triggers so that
-        // the fuzzer keeps going.
-        if prepared.unit_align() == 2 && (empty_regex || data.len() > 16 << 10) {
-            continue;
-        }
         let from = match rng.below(5) {
             0 => 0,
             1 => doc.len(),
@@ -179,12 +169,7 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             _ => rng.below(data.len() + 1) as u64,
         };
         let next = find_next(doc, &prepared, from, &options, &cancel).unwrap();
-        // Another known bug: find_prev never returns for a regex that matches empty.
-        let prev = if empty_regex {
-            None
-        } else {
-            find_prev(doc, &prepared, from, &options, &cancel).unwrap()
-        };
+        let prev = find_prev(doc, &prepared, from, &options, &cancel).unwrap();
         for m in [next, prev].into_iter().flatten() {
             assert!(m.offset + m.len as u64 <= doc.len(), "match out of range");
             assert!(
@@ -197,26 +182,26 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             }
         }
         // Hex search against a naive reference (alignment 2 in UTF-16 modes).
-        if let Some(v) = &hex
-            && !options.wrap
-        {
+        if let Some(v) = &hex {
             let align = prepared.unit_align();
             let hit = |i: &usize| i.is_multiple_of(align) && data[*i..].starts_with(v);
             let from = from.min(data.len() as u64) as usize;
+            let mut want_next = (from..data.len()).find(|i| hit(i));
+            let mut want_prev = (0..from).rev().find(|i| hit(i));
+            if options.wrap {
+                want_next = want_next.or_else(|| (0..from).find(|i| hit(i)));
+                want_prev = want_prev.or_else(|| (from..data.len()).rev().find(|i| hit(i)));
+            }
             assert_eq!(
                 next.map(|m| m.offset as usize),
-                (from..data.len()).find(|i| hit(i)),
+                want_next,
                 "find_next from {from} needle {v:?} align {align}"
             );
-            // Known bug: find_prev misses occurrences of needles that overlap themselves.
-            let overlapping = (1..v.len()).any(|k| v[k..] == v[..v.len() - k]);
-            if !overlapping {
-                assert_eq!(
-                    prev.map(|m| m.offset as usize),
-                    (0..from).rev().find(|i| hit(i)),
-                    "find_prev from {from} needle {v:?} align {align}"
-                );
-            }
+            assert_eq!(
+                prev.map(|m| m.offset as usize),
+                want_prev,
+                "find_prev from {from} needle {v:?} align {align}"
+            );
         }
     }
 }
@@ -462,4 +447,10 @@ fn backward_search_finds_the_last_overlapping_occurrence() {
 fn utf16_forward_search_over_misaligned_matches_finishes_or_cancels() {
     let patience = std::time::Duration::from_secs(5);
     assert!(returns_in_time(misaligned(), false, false, patience));
+}
+
+#[test]
+fn utf16_case_insensitive_backward_search_over_misaligned_matches_finishes_or_cancels() {
+    let patience = std::time::Duration::from_secs(5);
+    assert!(returns_in_time(misaligned(), true, false, patience));
 }
