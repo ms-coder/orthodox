@@ -18,6 +18,7 @@
 //!   faults (ENOSPC/EIO/EACCES, short writes at the N-th call) for the
 //!   `FaultyFs` that ofm-jobs implements on top of its `Fs` trait (ADR-0004).
 //! - [`temp`]: dependency-free temp dirs.
+//! - [`fuzz`]: seeded mutation fuzzer with panic/hang/heap detection (`docs/ROBUSTNESS.md`).
 //!
 //! # Example
 //!
@@ -39,6 +40,7 @@
 pub mod compare;
 pub mod crossdev;
 pub mod fault;
+pub mod fuzz;
 pub mod temp;
 pub mod tree;
 

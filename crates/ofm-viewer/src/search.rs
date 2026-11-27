@@ -24,7 +24,9 @@ use thiserror::Error;
 use crate::document::Document;
 use crate::encoding::Encoding;
 
-/// Bytes read per search window.
+mod scan;
+
+/// Match start offsets covered by one search window.
 pub const SEARCH_CHUNK: usize = 1024 * 1024;
 
 /// Overlap between consecutive windows; guarantees boundary-spanning matches for needles up
@@ -195,15 +197,10 @@ fn byte_variants(raw: &[u8], case_sensitive: bool) -> Vec<Vec<u8>> {
     out
 }
 
-fn overlap_for(needle: &PreparedNeedle) -> usize {
-    match &needle.kind {
-        PreparedKind::Bytes(vs) => vs.iter().map(Vec::len).max().unwrap_or(1).saturating_sub(1),
-        PreparedKind::Regex(_) => MIN_OVERLAP,
-    }
-    .max(1)
-}
-
 /// Find the first match at offset >= `from` (wrapping to the top per `opts.wrap`).
+///
+/// A regex that matches empty at the end of the document (`$`) is reported there; from the end
+/// itself it is only found by wrapping.
 pub fn find_next(
     doc: &Document,
     needle: &PreparedNeedle,
@@ -212,19 +209,23 @@ pub fn find_next(
     cancel: &CancelToken,
 ) -> Result<Option<Match>, SearchError> {
     let from = from.min(doc.len());
-    match scan(doc, needle, from, doc.len(), cancel)? {
+    match scan::forward(doc, needle, from, u64::MAX, cancel)? {
         Some(m) => Ok(Some(m)),
-        // The wrapped part also covers a match that starts before `from` and runs past it
-        // (e.g. repeating "next" on the only hit of the file).
+        // Matches starting before `from`, including one that runs past it (e.g. repeating
+        // "next" on the only hit of the file).
         None if opts.wrap && from > 0 => {
-            let hi = (from + overlap_for(needle) as u64).min(doc.len());
-            scan(doc, needle, 0, hi, cancel)
+            // From the very end nothing has been searched yet, so an empty match there counts.
+            let limit = if from < doc.len() { from } else { u64::MAX };
+            scan::forward(doc, needle, 0, limit, cancel)
         }
         None => Ok(None),
     }
 }
 
 /// Find the last match with start offset < `from` (wrapping to the bottom per `opts.wrap`).
+///
+/// Literal needles report overlapping occurrences. Regex matches are those of a left-to-right,
+/// non-overlapping scan.
 pub fn find_prev(
     doc: &Document,
     needle: &PreparedNeedle,
@@ -233,151 +234,12 @@ pub fn find_prev(
     cancel: &CancelToken,
 ) -> Result<Option<Match>, SearchError> {
     let from = from.min(doc.len());
-    match scan_back(doc, needle, 0, from, cancel)? {
+    match scan::backward(doc, needle, 0, from, cancel)? {
         Some(m) => Ok(Some(m)),
-        None if opts.wrap && from < doc.len() => scan_back(doc, needle, from, doc.len(), cancel),
+        None if opts.wrap && from < doc.len() => {
+            scan::backward(doc, needle, from, doc.len(), cancel)
+        }
         None => Ok(None),
-    }
-}
-
-/// Scan `[lo, hi)` forward for the first match.
-///
-/// In UTF-16 modes a candidate match at an odd absolute offset is a false positive (the
-/// needle's bytes span two code units); it is skipped and the scan continues at offset+1.
-fn scan(
-    doc: &Document,
-    needle: &PreparedNeedle,
-    lo: u64,
-    hi: u64,
-    cancel: &CancelToken,
-) -> Result<Option<Match>, SearchError> {
-    let mut pos = lo;
-    while pos < hi {
-        if cancel.is_cancelled() {
-            return Err(SearchError::Cancelled);
-        }
-        let read = SEARCH_CHUNK + overlap_for(needle);
-        let want = ((hi - pos) as usize).min(read);
-        let buf = doc.read_range(pos, want)?;
-        if buf.is_empty() {
-            return Ok(None);
-        }
-        // Walk candidates, skipping misaligned (odd-offset) matches in UTF-16 modes.
-        let mut base = 0usize;
-        while let Some((rel, mlen)) = find_in(&buf[base..], needle, false) {
-            let rel = base + rel;
-            let abs = pos + rel as u64;
-            if needle.unit_align == 2 && !abs.is_multiple_of(2) {
-                base = rel + 1;
-                continue;
-            }
-            if rel < SEARCH_CHUNK || buf.len() < want {
-                return Ok(Some(Match {
-                    offset: abs,
-                    len: mlen,
-                }));
-            }
-            // Match fully inside the overlap tail: fall through and advance one chunk; the
-            // tail region is re-read by the next window.
-            break;
-        }
-        if buf.len() < want {
-            return Ok(None); // EOF
-        }
-        pos += SEARCH_CHUNK as u64;
-    }
-    Ok(None)
-}
-
-/// Scan `[lo, hi)` backward for the last match with start offset < `hi`.
-///
-/// Windows are overlapped on both sides: the right overlap gives matches that start before
-/// `hi` but extend past it enough room to be recognised in full.
-fn scan_back(
-    doc: &Document,
-    needle: &PreparedNeedle,
-    lo: u64,
-    hi: u64,
-    cancel: &CancelToken,
-) -> Result<Option<Match>, SearchError> {
-    let overlap = overlap_for(needle) as u64;
-    let mut end = hi;
-    while end > lo {
-        if cancel.is_cancelled() {
-            return Err(SearchError::Cancelled);
-        }
-        let read = SEARCH_CHUNK as u64 + overlap;
-        let read_end = end.saturating_add(overlap).min(doc.len());
-        let want = (read_end - lo).min(read);
-        let start = read_end - want;
-        let buf = doc.read_range(start, want as usize)?;
-        // Walk matches from the back; skip any starting at/after `hi` (they belong to the
-        // forward side of `from`) and any misaligned match in UTF-16 modes.
-        let mut limit = buf.len();
-        let mut found = None;
-        while limit > 0 {
-            match find_in(&buf[..limit], needle, true) {
-                Some((rel, mlen)) => {
-                    let abs = start + rel as u64;
-                    if abs < hi && (needle.unit_align != 2 || abs.is_multiple_of(2)) {
-                        found = Some((abs, mlen));
-                        break;
-                    }
-                    limit = rel;
-                }
-                None => break,
-            }
-        }
-        if let Some((abs, mlen)) = found {
-            return Ok(Some(Match {
-                offset: abs,
-                len: mlen,
-            }));
-        }
-        if buf.len() < want as usize {
-            return Ok(None); // EOF on the left
-        }
-        end = start;
-    }
-    Ok(None)
-}
-
-/// First/last match of `needle` in `buf` as `(rel_offset, len)`.
-fn find_in(buf: &[u8], needle: &PreparedNeedle, back: bool) -> Option<(usize, usize)> {
-    match &needle.kind {
-        PreparedKind::Bytes(vs) => {
-            let mut best: Option<(usize, usize)> = None;
-            for v in vs {
-                let found = if back {
-                    memchr::memmem::find_iter(buf, v)
-                        .last()
-                        .map(|o| (o, v.len()))
-                } else {
-                    memchr::memmem::find(buf, v).map(|o| (o, v.len()))
-                };
-                best = match (best, found) {
-                    (b, None) => b,
-                    (None, f) => f,
-                    (Some((bo, _)), Some((fo, _))) => {
-                        if (!back && fo < bo) || (back && fo > bo) {
-                            found
-                        } else {
-                            best
-                        }
-                    }
-                };
-            }
-            best
-        }
-        PreparedKind::Regex(re) => {
-            if back {
-                re.find_iter(buf)
-                    .last()
-                    .map(|m| (m.start(), m.end() - m.start()))
-            } else {
-                re.find(buf).map(|m| (m.start(), m.end() - m.start()))
-            }
-        }
     }
 }
 
@@ -702,6 +564,36 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(m.offset, 4);
+    }
+
+    #[test]
+    fn utf16_regex_matching_empty_at_an_odd_window_end() {
+        // `$` matches empty at offset 3 (odd, hence misaligned). Skipping it must not index past
+        // the window, whatever the window's size relative to the search chunk.
+        let strict = SearchOptions::strict();
+        let n = Needle::Regex("$".into())
+            .prepare(Encoding::Utf16Le, &strict)
+            .unwrap();
+        for len in [
+            3usize,
+            SEARCH_CHUNK - 1,
+            SEARCH_CHUNK + 1,
+            SEARCH_CHUNK + MIN_OVERLAP + 1,
+        ] {
+            let doc = doc_with(&vec![b'a'; len]);
+            assert!(
+                find_next(&doc, &n, 0, &strict, &CancelToken::new())
+                    .unwrap()
+                    .is_none(),
+                "misaligned empty match at the end of a {len}-byte document"
+            );
+        }
+        // The same match on an even offset is reported.
+        let doc = doc_with(b"ab");
+        let m = find_next(&doc, &n, 0, &strict, &CancelToken::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!((m.offset, m.len), (2, 0));
     }
 
     #[test]
