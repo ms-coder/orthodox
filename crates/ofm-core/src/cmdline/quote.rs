@@ -9,7 +9,7 @@
 //!   never fed as plain text.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use super::bytes_of;
 
@@ -236,6 +236,10 @@ fn fish_quote_string(bytes: &[u8]) -> String {
 /// out of the shell history (`HISTCONTROL=ignorespace` is set by the injected rc snippet);
 /// `--` protects against paths that look like options; the quoting is byte-exact.
 ///
+/// A path with a `..` component (`ofm link/..`) is entered with `cd -P`: a plain `cd` drops
+/// `link/..` lexically, which is another directory when `link` is a symlink, and the panel
+/// would then follow the shell there. (fish has no `-P`.)
+///
 /// `None` when the path contains a control byte ([`has_control_bytes`]): the line editor
 /// would interpret it even inside quotes (Ctrl-U, Ctrl-C, …), so such a directory is never
 /// synced and the caller skips the sync.
@@ -245,7 +249,12 @@ pub fn cd_command_for(style: QuoteStyle, path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() + 16);
-    out.extend_from_slice(b" cd -- ");
+    let dotdot = path.components().any(|c| c == Component::ParentDir);
+    out.extend_from_slice(if dotdot && style != QuoteStyle::Fish {
+        b" cd -P -- "
+    } else {
+        b" cd -- "
+    });
     match style {
         QuoteStyle::Posix => out.extend_from_slice(&shell_quote_bytes(&bytes)),
         QuoteStyle::Fish => out.extend_from_slice(&fish_quote_bytes(&bytes)),
@@ -345,6 +354,12 @@ mod tests {
     fn cd_command_format() {
         let cmd = cd_command(Path::new("/tmp/my dir")).unwrap();
         assert_eq!(cmd, b" cd -- '/tmp/my dir'\n");
+        let up = Path::new("/a/link/..");
+        assert_eq!(cd_command(up).unwrap(), b" cd -P -- '/a/link/..'\n");
+        assert_eq!(
+            cd_command_for(QuoteStyle::Fish, up).unwrap(),
+            b" cd -- '/a/link/..'\n"
+        );
         let cmd = cd_command(Path::new("/x'")).unwrap();
         assert_eq!(cmd, b" cd -- '/x'\\'''\n");
     }

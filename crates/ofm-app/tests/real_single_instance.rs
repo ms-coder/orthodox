@@ -150,12 +150,7 @@ fn a_second_launch_opens_its_directories_in_the_running_window() {
     let caller = ofm_testkit::temp::TempDir::in_dir(&std::env::temp_dir()).unwrap();
     let base = caller.path().canonicalize().unwrap();
     let odd = OsStr::from_bytes(b"odd-\xff name");
-    for dir in [
-        OsStr::new("rel one"),
-        odd,
-        OsStr::new("third"),
-        OsStr::new("4th"),
-    ] {
+    for dir in [OsStr::new("rel one"), odd, OsStr::new("third")] {
         std::fs::create_dir(base.join(dir)).unwrap();
     }
 
@@ -171,9 +166,13 @@ fn a_second_launch_opens_its_directories_in_the_running_window() {
     second_instance(&running, &bus, &base, &[odd]);
     // No arguments: the window is only raised.
     second_instance(&running, &bus, &base, &[]);
-    // A locked tab stays where it is; the directory opens in a new tab.
+    // A locked tab stays where it is; the directory opens in a new tab. It is named through
+    // `..` after a symlink, which only the file system can resolve: `link/..` is `third` here,
+    // and the caller's directory if anything on the way drops the `..` lexically.
+    std::fs::create_dir(base.join("third/inner")).unwrap();
+    std::os::unix::fs::symlink("third/inner", base.join("link")).unwrap();
     running.keys(&["ctrl+shift+l"]);
-    second_instance(&running, &bus, &base, &[OsStr::new("4th")]);
+    second_instance(&running, &bus, &base, &[OsStr::new("link/..")]);
 
     let (session, _running) = running.quit();
     assert_eq!(
@@ -181,10 +180,14 @@ fn a_second_launch_opens_its_directories_in_the_running_window() {
         vec![base.join("rel one")],
         "left was {start_left:?}"
     );
+    // The tab keeps `link/..` or, once the shell has followed it, the resolved path.
+    let right_paths = paths_of(&session, 1);
+    assert_eq!(right_paths.len(), 2, "right was {start_right:?}");
+    assert_eq!(right_paths[0], base.join(odd));
     assert_eq!(
-        paths_of(&session, 1),
-        vec![base.join(odd), base.join("4th")],
-        "right was {start_right:?}"
+        right_paths[1].canonicalize().unwrap(),
+        base.join("third"),
+        "{right_paths:?}"
     );
     assert!(session.panels[1].tabs[0].locked);
     assert_eq!(session.panels[1].active_tab, 1);

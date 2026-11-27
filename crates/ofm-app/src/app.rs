@@ -2,13 +2,13 @@
 //! Frozen core (T2.0); T2.2 adds session save/restore through the hooks, not here.
 
 use std::cell::RefCell;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::gio;
+use gtk::{gio, glib};
 use ofm_config::{Config, ConfigPaths, Keymap, Theme};
 use ofm_core::Location;
 
@@ -33,14 +33,7 @@ pub fn initial_locations(
 ) -> (Location, Location) {
     let root = PathBuf::from("/");
     let base = cwd.unwrap_or_else(|| root.clone());
-    let abs = |p: &OsString| -> PathBuf {
-        let p = Path::new(p);
-        if p.is_absolute() {
-            p.to_owned()
-        } else {
-            base.join(p)
-        }
-    };
+    let abs = |p: &OsString| absolute(&base, p);
     let left = args.first().map(abs).unwrap_or_else(|| base.clone());
     let right = args
         .get(1)
@@ -50,15 +43,18 @@ pub fn initial_locations(
     (Location::Local(left), Location::Local(right))
 }
 
-/// The positional arguments as `file://` URIs for GApplication, which forwards them to the
-/// instance that is already running. Relative paths are resolved here, against the caller's
-/// `cwd` (GApplication takes UTF-8 arguments only; a URI carries any file name's bytes).
-pub fn forward_args(args: &[OsString], cwd: Option<&Path>) -> Vec<String> {
+/// `arg` made absolute against `base`, without touching the file system. `.` and doubled
+/// slashes go; `..` stays, because only the file system knows where `link/..` leads.
+fn absolute(base: &Path, arg: &OsStr) -> PathBuf {
+    // `join` with an absolute path is that path.
+    base.join(arg).components().collect()
+}
+
+/// The directories another launch asks for: its raw arguments (without argv[0]) against its
+/// own working directory. Not `GFile` (the `open` signal): it collapses `..` lexically.
+pub fn forwarded_dirs(args: &[OsString], cwd: Option<&Path>) -> Vec<PathBuf> {
     let base = cwd.unwrap_or_else(|| Path::new("/"));
-    args.iter()
-        // `join` with an absolute path is that path. No file I/O: `GFile` only parses.
-        .map(|a| gio::File::for_path(base.join(a)).uri().into())
-        .collect()
+    args.iter().map(|a| absolute(base, a)).collect()
 }
 
 /// Another `ofm DIR1 [DIR2]` was started: show the first directory in the active panel and the
@@ -130,11 +126,11 @@ pub fn run() -> anyhow::Result<ExitCode> {
         std::env::var_os("HOME").map(PathBuf::from),
     );
 
-    // Single instance: a second launch hands its directories to the running one (`open`), or
-    // just raises its window (`activate`).
+    // Single instance: a second launch hands its arguments, byte for byte, and its working
+    // directory to the running one (`command-line`).
     let app = adw::Application::builder()
         .application_id(APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
     // The UI closures hold only `Weak<AppContext>`, so this state is the context's owner: it must
     // live as long as the application (dropping it would kill every command and key binding).
@@ -176,21 +172,21 @@ pub fn run() -> anyhow::Result<ExitCode> {
             None => start(app),
         });
     }
-    app.connect_open(move |app, files, _| match live() {
-        Some((ctx, win)) => {
-            let dirs: Vec<PathBuf> = files.iter().filter_map(|f| f.path()).collect();
-            open_directories(&ctx, &dirs);
-            win.present();
+    app.connect_command_line(move |app, command_line| {
+        match live() {
+            Some((ctx, win)) => {
+                let args = command_line.arguments();
+                let args = args.get(1..).unwrap_or_default();
+                open_directories(&ctx, &forwarded_dirs(args, command_line.cwd().as_deref()));
+                win.present();
+            }
+            // The first instance: its arguments are already in `left` / `right`.
+            None => start(app),
         }
-        // The first instance: its arguments are already in `left` / `right`.
-        None => start(app),
+        glib::ExitCode::SUCCESS
     });
-    let argv0 = std::env::args_os()
-        .next()
-        .unwrap_or_else(|| OsString::from("ofm"));
-    let mut argv = vec![argv0.to_string_lossy().into_owned()];
-    argv.extend(forward_args(&args, cwd.as_deref()));
-    let code = app.run_with_args(&argv);
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    let code = app.run_with_args_os(&argv);
     Ok(code.into())
 }
 
@@ -218,26 +214,29 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_arguments_keep_bytes_and_the_callers_directory() {
+    fn forwarded_arguments_keep_bytes_dotdot_and_the_callers_directory() {
         use std::os::unix::ffi::OsStringExt;
         let odd = OsString::from_vec(b"odd-\xff name".to_vec());
-        let uris = forward_args(
-            &[odd, os("/abs"), os("../up")],
+        let dirs = forwarded_dirs(
+            &[odd, os("/abs/"), os("link/.."), os("."), os("../up")],
             Some(Path::new("/work/sub")),
         );
+        let bytes: Vec<&[u8]> = dirs
+            .iter()
+            .map(|d| d.as_os_str().as_encoded_bytes())
+            .collect();
         assert_eq!(
-            uris,
+            bytes,
             [
-                "file:///work/sub/odd-%FF%20name",
-                "file:///abs",
-                "file:///work/up"
+                &b"/work/sub/odd-\xff name"[..],
+                b"/abs",
+                b"/work/sub/link/..",
+                b"/work/sub",
+                b"/work/sub/../up",
             ]
         );
-        // The way back (what `open` receives) is byte-exact.
-        let back = gio::File::for_uri(&uris[0]).path().unwrap_or_default();
-        assert_eq!(
-            back.into_os_string().into_vec(),
-            b"/work/sub/odd-\xff name".to_vec()
-        );
+        // The first launch resolves its arguments the same way.
+        let (l, _) = initial_locations(&[os("link/..")], Some("/work".into()), None);
+        assert_eq!(l, Location::Local("/work/link/..".into()));
     }
 }
