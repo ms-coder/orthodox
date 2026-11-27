@@ -110,7 +110,7 @@ pub fn render_help() -> String {
          \x20                         (far, tc or mc) as Markdown and exit\n\
          \n\
          Version: {}\n\
-         Project: https://github.com/mscoder/ofm\n",
+         Project: https://github.com/ms-coder/orthodox\n",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -248,6 +248,7 @@ mod tests {
             "--dump-keys",
             "LEFT_DIR",
             "RIGHT_DIR",
+            "https://github.com/ms-coder/orthodox",
         ] {
             assert!(h.contains(needle), "help is missing {needle:?}");
         }
