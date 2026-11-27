@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use super::backend::multistream::is_zstd_skippable;
 use super::backend::stream::{catch_panic, map_io};
 use super::backend::tar::open_tar_stream;
 use super::error::ArchiveError;
@@ -73,7 +74,7 @@ pub fn detect_magic(head: &[u8]) -> Option<ArchiveFormat> {
     if head.starts_with(&[0xFD, b'7', b'z', b'X', b'Z', 0x00]) {
         return Some(ArchiveFormat::TarXz);
     }
-    if head.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) {
+    if head.starts_with(&[0x28, 0xB5, 0x2F, 0xFD]) || is_zstd_skippable(head) {
         return Some(ArchiveFormat::TarZst);
     }
     if head.get(257..262) == Some(b"ustar".as_slice()) {
