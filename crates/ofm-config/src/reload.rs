@@ -85,19 +85,18 @@ pub fn watch_themes(themes_dir: &Path) -> Result<ThemeWatcher, ConfigError> {
                         Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                // Sync the watch with reality: the watch on a directory dies with the
-                // directory, so re-add it when the themes directory (re)appears and drop the
-                // dead watch when it goes away. The ancestor watch reports both transitions.
-                let exists = dir_to_watch.is_dir();
+                // Sync the watch with reality: a watch belongs to the directory it was added
+                // on, not to the path. Within one debounce window the themes directory can be
+                // removed or renamed away and created again, so "it existed before and exists
+                // now" proves nothing: always drop the old watch and add a fresh one. The
+                // ancestor watch reports these transitions, and the event is sent only after
+                // the new watch is in place.
                 let mut w = lock(&thread_watcher);
-                if exists && !watching_dir {
-                    if w.watch(&dir_to_watch, RecursiveMode::NonRecursive).is_ok() {
-                        watching_dir = true;
-                    }
-                } else if !exists && watching_dir {
-                    let _ = w.unwatch(&dir_to_watch);
-                    watching_dir = false;
+                if watching_dir {
+                    let _ = w.unwatch(&dir_to_watch); // fails when the watch already died
                 }
+                watching_dir = dir_to_watch.is_dir()
+                    && w.watch(&dir_to_watch, RecursiveMode::NonRecursive).is_ok();
                 drop(w);
                 if out.send_blocking(ThemesChanged).is_err() {
                     return;
@@ -227,5 +226,36 @@ mod tests {
             Ok(ThemesChanged),
             "file in re-created dir not noticed"
         );
+    }
+
+    /// The directory is removed (or renamed away) and created again before the debounce window
+    /// closes: it exists before and after, but the old OS watch is gone with the old directory.
+    #[test]
+    fn themes_dir_replaced_within_one_debounce_window_is_watched_again() {
+        for rename in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let themes = d.path().join("themes");
+            std::fs::create_dir(&themes).unwrap();
+            let w = watch_themes(&themes).unwrap();
+            if rename {
+                std::fs::rename(&themes, d.path().join("themes.old")).unwrap();
+            } else {
+                std::fs::remove_dir_all(&themes).unwrap();
+            }
+            std::fs::create_dir(&themes).unwrap();
+            assert_eq!(
+                recv_timeout(&w.events, Duration::from_secs(5)),
+                Ok(ThemesChanged),
+                "replacement not noticed (rename: {rename})"
+            );
+            std::thread::sleep(Duration::from_millis(500));
+            while w.events.try_recv().is_ok() {}
+            std::fs::write(themes.join("b.toml"), "id = \"b\"").unwrap();
+            assert_eq!(
+                recv_timeout(&w.events, Duration::from_secs(5)),
+                Ok(ThemesChanged),
+                "file in the new directory not noticed (rename: {rename})"
+            );
+        }
     }
 }
