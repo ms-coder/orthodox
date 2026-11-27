@@ -7,6 +7,7 @@
 //! and answers only the last, so holding a key never builds a backlog.
 
 use crate::i18n::tr;
+use std::any::Any;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -17,8 +18,8 @@ use std::time::{Duration, Instant};
 use ofm_core::CancelToken;
 use ofm_vfs::pool::IoPool;
 use ofm_viewer::{
-    DETECT_LEN, Detection, Document, Encoding, Match, Needle, SearchError, SearchOptions,
-    detect_encoding, find_next, find_prev,
+    DETECT_LEN, Detection, Document, DocumentError, Encoding, Match, Needle, SearchError,
+    SearchOptions, detect_encoding, find_next, find_prev,
 };
 
 use super::layout::{
@@ -51,6 +52,8 @@ pub enum Msg {
         done: u64,
         /// The scan finished.
         complete: bool,
+        /// The scan failed (read error or panic): the text for the status line.
+        error: Option<String>,
     },
     /// Offset of the requested line.
     Goto {
@@ -243,6 +246,31 @@ pub fn spawn_open(pool: &IoPool, path: PathBuf, doc_id: u64, out: async_channel:
     });
 }
 
+/// The message a panic was raised with, for the log.
+fn panic_reason(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("unknown panic")
+}
+
+/// Run the line count, turning a panic or a read error into a logged error text (invariant 7).
+fn catch_index(count: impl FnOnce() -> Result<(), DocumentError>) -> Option<String> {
+    match catch_unwind(AssertUnwindSafe(count)) {
+        Ok(Ok(())) => None,
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "the viewer line counter failed");
+            Some(e.to_string())
+        }
+        Err(payload) => {
+            let reason = panic_reason(payload.as_ref());
+            tracing::error!(reason, "the viewer line counter panicked");
+            Some(tr("Line counting failed: internal error").to_owned())
+        }
+    }
+}
+
 /// Count lines of `doc` in the background; progress is reported about every 100 ms.
 pub fn spawn_index(
     doc: Arc<Document>,
@@ -258,7 +286,7 @@ pub fn spawn_index(
             let mut last = Instant::now();
             let out2 = out.clone();
             let c2 = cancel.clone();
-            let r = catch_unwind(AssertUnwindSafe(|| {
+            let error = catch_index(|| {
                 build_counts(&doc, enc, &counts, &cancel, |done| {
                     if last.elapsed() >= Duration::from_millis(100) {
                         last = Instant::now();
@@ -266,15 +294,17 @@ pub fn spawn_index(
                             doc_id,
                             done,
                             complete: false,
+                            error: None,
                         });
                     }
                 })
-            }));
-            let complete = matches!(r, Ok(Ok(()))) && !c2.is_cancelled();
+            });
+            let complete = error.is_none() && !c2.is_cancelled();
             let _ = out.send_blocking(Msg::Index {
                 doc_id,
                 done: doc.len(),
                 complete,
+                error,
             });
         });
     if let Err(e) = spawned {
@@ -326,11 +356,7 @@ fn catch_search(
         Ok(Err(SearchError::Cancelled)) => (Ok(None), true),
         Ok(Err(e)) => (Err(e.to_string()), false),
         Err(payload) => {
-            let reason = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("unknown panic");
+            let reason = panic_reason(payload.as_ref());
             tracing::error!(reason, "the viewer search panicked");
             (Err(tr("Search failed: internal error").to_owned()), false)
         }
@@ -631,6 +657,13 @@ mod tests {
             catch_search(|| Err(SearchError::Cancelled)),
             (Ok(None), true)
         );
+    }
+
+    #[test]
+    fn a_panicking_line_count_is_reported() {
+        assert!(catch_index(|| panic!("boom")).is_some());
+        assert!(catch_index(|| panic!("boom {}", 1)).is_some());
+        assert_eq!(catch_index(|| Ok(())), None);
     }
 
     #[test]
