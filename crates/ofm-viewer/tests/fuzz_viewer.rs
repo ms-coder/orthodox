@@ -399,7 +399,6 @@ fn misaligned() -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "BUG: UTF-16 backward search is quadratic on misaligned matches and ignores cancel"]
 fn utf16_backward_search_over_misaligned_matches_finishes_or_cancels() {
     let patience = std::time::Duration::from_secs(5);
     assert!(returns_in_time(misaligned(), true, true, patience));
@@ -419,7 +418,6 @@ fn utf16_regex_matching_empty_at_odd_end_does_not_panic() {
 }
 
 #[test]
-#[ignore = "BUG: backward regex search loops forever (ignoring cancel) on an empty match, e.g. `$`"]
 fn backward_search_for_a_regex_matching_empty_returns() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.txt");
@@ -447,7 +445,6 @@ fn backward_search_for_a_regex_matching_empty_returns() {
 }
 
 #[test]
-#[ignore = "BUG: backward search skips overlapping occurrences (finds 1, not 2, for \"aa\" in \"xaaa\")"]
 fn backward_search_finds_the_last_overlapping_occurrence() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t.txt");
@@ -462,7 +459,6 @@ fn backward_search_finds_the_last_overlapping_occurrence() {
 }
 
 #[test]
-#[ignore = "BUG: UTF-16 case-insensitive forward search is quadratic on misaligned matches"]
 fn utf16_forward_search_over_misaligned_matches_finishes_or_cancels() {
     let patience = std::time::Duration::from_secs(5);
     assert!(returns_in_time(misaligned(), false, false, patience));
