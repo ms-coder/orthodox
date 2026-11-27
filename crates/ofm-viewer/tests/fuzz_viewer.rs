@@ -406,7 +406,6 @@ fn utf16_backward_search_over_misaligned_matches_finishes_or_cancels() {
 }
 
 #[test]
-#[ignore = "BUG: UTF-16 search panics (slice out of range) on an empty regex match at an odd end"]
 fn utf16_regex_matching_empty_at_odd_end_does_not_panic() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("odd.bin");

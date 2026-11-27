@@ -268,6 +268,10 @@ fn scan(
             let rel = base + rel;
             let abs = pos + rel as u64;
             if needle.unit_align == 2 && !abs.is_multiple_of(2) {
+                // A regex can match empty at the window's end (`$`): nothing is left to search.
+                if rel + 1 > buf.len() {
+                    break;
+                }
                 base = rel + 1;
                 continue;
             }
@@ -702,6 +706,36 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(m.offset, 4);
+    }
+
+    #[test]
+    fn utf16_regex_matching_empty_at_an_odd_window_end() {
+        // `$` matches empty at offset 3 (odd, hence misaligned). Skipping it must not index past
+        // the window, whatever the window's size relative to the search chunk.
+        let strict = SearchOptions::strict();
+        let n = Needle::Regex("$".into())
+            .prepare(Encoding::Utf16Le, &strict)
+            .unwrap();
+        for len in [
+            3usize,
+            SEARCH_CHUNK - 1,
+            SEARCH_CHUNK + 1,
+            SEARCH_CHUNK + MIN_OVERLAP + 1,
+        ] {
+            let doc = doc_with(&vec![b'a'; len]);
+            assert!(
+                find_next(&doc, &n, 0, &strict, &CancelToken::new())
+                    .unwrap()
+                    .is_none(),
+                "misaligned empty match at the end of a {len}-byte document"
+            );
+        }
+        // The same match on an even offset is reported.
+        let doc = doc_with(b"ab");
+        let m = find_next(&doc, &n, 0, &strict, &CancelToken::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!((m.offset, m.len), (2, 0));
     }
 
     #[test]
