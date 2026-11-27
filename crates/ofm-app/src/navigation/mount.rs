@@ -127,6 +127,7 @@ fn mount_and_open(ctx: &Rc<AppContext>, side: Side, volume: gio::Volume) {
     let op = gtk::MountOperation::new(ctx.window().map(|w| &w.window));
     let ctx = Rc::clone(ctx);
     gtk::glib::spawn_future_local(async move {
+        let name = volume.name();
         match volume
             .mount_future(gio::MountMountFlags::NONE, Some(&op))
             .await
@@ -136,9 +137,28 @@ fn mount_and_open(ctx: &Rc<AppContext>, side: Side, volume: gio::Volume) {
                     let ctrl = ctx.host(side).active();
                     navigate(&ctx, &ctrl, Location::Local(path), None);
                 }
-                None => tracing::warn!("mounted volume has no local path"),
+                None => show_failure(&ctx, &name, tr("The mounted volume has no local path.")),
             },
-            Err(e) => tracing::warn!(error = %e, "mounting failed"),
+            Err(e) => report_mount_error(&ctx, &name, &e),
         }
     });
+}
+
+/// Tell the user that mounting `name` failed. Silent when there is nothing left to say: the
+/// user cancelled, or the mount operation already showed the problem (`FailedHandled`).
+pub fn report_mount_error(ctx: &Rc<AppContext>, name: &str, error: &gtk::glib::Error) {
+    tracing::warn!(error = %error, "mounting failed");
+    if error.matches(gio::IOErrorEnum::FailedHandled) || error.matches(gio::IOErrorEnum::Cancelled)
+    {
+        return;
+    }
+    show_failure(ctx, name, error.message());
+}
+
+fn show_failure(ctx: &Rc<AppContext>, name: &str, reason: &str) {
+    crate::jobs::ui::message(
+        ctx,
+        tr("Mounting failed"),
+        &format!("{name}\n\n{reason}"),
+    );
 }

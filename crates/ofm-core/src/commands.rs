@@ -218,6 +218,8 @@ pub mod cmd {
     pub const CMDLINE_CLEAR: CommandId = CommandId::new("cmdline.clear");
     /// Complete path.
     pub const CMDLINE_COMPLETE: CommandId = CommandId::new("cmdline.complete");
+    /// Insert a space into a command line that has text.
+    pub const CMDLINE_INSERT_SPACE: CommandId = CommandId::new("cmdline.insert_space");
     /// Close viewer.
     pub const VIEWER_CLOSE: CommandId = CommandId::new("viewer.close");
     /// Toggle hex mode.
@@ -792,6 +794,11 @@ pub const ALL: &[CommandInfo] = &[
     CommandInfo {
         id: cmd::CMDLINE_COMPLETE,
         title: "Complete path",
+        context: KeyContext::CmdLine,
+    },
+    CommandInfo {
+        id: cmd::CMDLINE_INSERT_SPACE,
+        title: "Type a space in the command line",
         context: KeyContext::CmdLine,
     },
     CommandInfo {

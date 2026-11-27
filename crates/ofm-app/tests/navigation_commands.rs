@@ -124,6 +124,19 @@ fn t23_commands_have_handlers_and_keys_in_far_and_tc() {
         let chord: KeyChord = chord.parse().unwrap();
         assert_eq!(tc.resolve_main(chord, false), Some(command), "Tc: {chord}");
     }
+    // F10: Space marks in every preset while the command line is empty and is the command
+    // line's once it has text.
+    for preset in [Preset::Far, Preset::Tc, Preset::Mc] {
+        let space: KeyChord = "Space".parse().unwrap();
+        let km = keymap(preset);
+        assert_eq!(km.resolve_main(space, false), Some(cmd::SELECT_TOGGLE));
+        assert_eq!(
+            km.resolve_main(space, true),
+            Some(cmd::CMDLINE_INSERT_SPACE),
+            "{preset:?}"
+        );
+    }
+    assert!(reg.has(cmd::CMDLINE_INSERT_SPACE));
     // Far keeps Ctrl+M = restore selection.
     let chord: KeyChord = "Ctrl+M".parse().unwrap();
     assert_eq!(

@@ -188,6 +188,25 @@ pub fn entry_wants_key(chord: &KeyChord) -> bool {
     )
 }
 
+/// An empty command line gives up a plain `Space` that the keymap binds, even while it has the
+/// focus (F10: Space marks files until there is something to type a space into, the rule `Tab`
+/// follows). Unbound, the key is typed as usual. Other text entries (quick search, dialogs)
+/// always keep their spaces.
+fn empty_cmdline_releases(
+    ctx: &AppContext,
+    kind: WindowKind,
+    chord: KeyChord,
+    focus: Option<&gtk::Widget>,
+) -> bool {
+    kind == WindowKind::Main
+        && chord.key == ofm_core::Key::Space
+        && chord.mods == ofm_core::Mods::default()
+        && !ctx.modal_open()
+        && !ctx.cmdline_has_text()
+        && focus.is_some_and(|f| crate::cmdline::owns_focus(ctx, f))
+        && resolve(ctx, kind, chord).is_some()
+}
+
 /// Hook for chords the keymap cannot bind because they are dynamic (the hotkey letters of the
 /// user menu entries, F28): while a dialog is open and the `dialog` section has no command for
 /// a chord, the dialog that installed a hook may take it. Stored in `ctx.ext`; the hook is
@@ -273,11 +292,14 @@ pub fn install_key_controller(
         let Some(chord) = keys::chord_from_event(keyval, keycode, state) else {
             return glib::Propagation::Proceed;
         };
-        let focus_is_text = widget
-            .root()
-            .and_then(|r| r.focus())
+        let focus = widget.root().and_then(|r| r.focus());
+        let focus_is_text = focus
+            .as_ref()
             .is_some_and(|f| f.is::<gtk::Editable>() || f.is::<gtk::TextView>());
-        if focus_is_text && entry_wants_key(&chord) {
+        if focus_is_text
+            && entry_wants_key(&chord)
+            && !empty_cmdline_releases(&ctx, kind, chord, focus.as_ref())
+        {
             return glib::Propagation::Proceed;
         }
         match resolve(&ctx, kind, chord) {

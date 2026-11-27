@@ -422,6 +422,20 @@ pub(crate) fn execute(ctx: &Rc<AppContext>) {
     w.entry.set_text("");
 }
 
+/// `cmdline.insert_space` (Space while the line has text but a panel has the focus).
+pub(crate) fn insert_space(ctx: &Rc<AppContext>) {
+    insert_at_cursor(ctx, " ");
+}
+
+/// Whether `focus` is the command line entry (or the text widget inside it).
+pub(crate) fn owns_focus(ctx: &AppContext, focus: &gtk::Widget) -> bool {
+    let Some(w) = state(ctx).and_then(|st| st.widgets.borrow().clone()) else {
+        return false;
+    };
+    let entry = w.entry.upcast_ref::<gtk::Widget>();
+    focus == entry || focus.is_ancestor(entry)
+}
+
 /// `cmdline.clear` (Esc): clear the text; an already-empty line gives the focus back to the
 /// active panel.
 pub(crate) fn clear(ctx: &Rc<AppContext>) {

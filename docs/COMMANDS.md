@@ -11,7 +11,9 @@ Note: Ctrl+X is Cut (not command-history-next, as in Far); history-next is Ctrl+
 
 Non-numpad laptops (T8.12): besides the Gray chords, every preset binds `Alt+M` = select by mask,
 `Alt+Shift+M` = deselect by mask, `Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all,
-`Ctrl+Shift+A` = deselect all; `Space` also toggles selection in the tc and mc presets.
+`Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
+is empty; once the line has text, `Space` belongs to it (the `[cmdline]` section wins, as for
+`Tab`).
 
 Preset notes (M9, F29): key sequences do not exist (ADR-0005), so mc's Ctrl+X chords map to the
 closest single chord (C-x q quick view → `Ctrl+Q`, C-x ! external panelize → `Ctrl+Alt+P`,
@@ -80,7 +82,7 @@ hidden files (mc: M-.).
 | `tab.next` | panels | Next tab | `Ctrl+Tab` | = | = |
 | `tab.prev` | panels | Previous tab | `Ctrl+Shift+Tab` | = | = |
 | `tab.lock` | panels | Lock/unlock tab | `Ctrl+Shift+L` | = | = |
-| `select.toggle` | panels | Toggle selection and move down | `Ins` | `Ins`, `Space` | `Ins`, `Ctrl+T`, `Space` |
+| `select.toggle` | panels | Toggle selection and move down | `Ins`, `Space` | = | `Ins`, `Ctrl+T`, `Space` |
 | `select.extend_up` | panels | Extend selection up | `Shift+Up` | = | = |
 | `select.extend_down` | panels | Extend selection down | `Shift+Down` | = | = |
 | `select.extend_page_up` | panels | Extend selection page up | `Shift+PgUp` | = | = |
@@ -127,6 +129,7 @@ hidden files (mc: M-.).
 | `cmdline.execute` | cmdline | Execute command line | `Enter` | = | = |
 | `cmdline.clear` | cmdline | Clear command line | `Esc` | = | = |
 | `cmdline.complete` | cmdline | Complete path | `Ctrl+Space`, `Tab` | = | = |
+| `cmdline.insert_space` | cmdline | Type a space in the command line | `Space` | = | = |
 | `viewer.close` | viewer | Close viewer | `Esc`, `F10` | = | = |
 | `viewer.toggle_hex` | viewer | Toggle hex mode | `F4` | = | = |
 | `viewer.encoding` | viewer | Choose encoding | `F8` | = | = |

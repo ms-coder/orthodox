@@ -67,6 +67,7 @@ typing = "command_line"   # command_line | quick_search
 "Ctrl+Shift+Tab" = "tab.prev"
 "Ctrl+Shift+L" = "tab.lock"
 "Ins" = "select.toggle"
+"Space" = "select.toggle" # empty command line; with text see [cmdline]
 "Shift+Up" = "select.extend_up"
 "Shift+Down" = "select.extend_down"
 "Shift+PgUp" = "select.extend_page_up"
@@ -123,6 +124,7 @@ typing = "command_line"   # command_line | quick_search
 "Esc" = "cmdline.clear"
 "Ctrl+Space" = "cmdline.complete"
 "Tab" = "cmdline.complete" # only while the line has text; empty line -> panels -> panel.switch
+"Space" = "cmdline.insert_space" # only while the line has text, like Tab
 
 [viewer]
 "Esc" = "viewer.close"
