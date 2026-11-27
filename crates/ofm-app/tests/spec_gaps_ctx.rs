@@ -8,7 +8,6 @@ mod fileops_support;
 use std::path::PathBuf;
 
 use fileops_support::*;
-use gtk::prelude::*;
 use gtk::{gio, glib};
 use ofm_app::chrome::ChromeState;
 use ofm_app::navigation::mount::{self, Target};
