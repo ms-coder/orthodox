@@ -67,13 +67,31 @@ const T23_BINDINGS: &[(&str, CommandId)] = &[
     ("Gray*", cmd::SELECT_INVERT),
     ("Ctrl+Gray+", cmd::SELECT_ALL),
     ("Ctrl+Gray-", cmd::SELECT_NONE),
-    ("Ctrl+M", cmd::SELECT_RESTORE),
 ];
 
 fn keymap(preset: Preset) -> Keymap {
     let tmp = TreeSpec::new().build_temp().unwrap();
     let paths = ConfigPaths::with_dirs(tmp.path().join("c"), tmp.path().join("s"));
     Keymap::load(&paths, preset, None).0
+}
+
+/// Find a button by its visible (mnemonic-free) label, including inside an Adwaita dialog.
+fn find_button(root: &gtk::Widget, label: &str) -> Option<gtk::Button> {
+    if let Some(button) = root.downcast_ref::<gtk::Button>()
+        && button
+            .label()
+            .is_some_and(|text| text.replace('_', "") == label)
+    {
+        return Some(button.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(widget) = child {
+        if let Some(button) = find_button(&widget, label) {
+            return Some(button);
+        }
+        child = widget.next_sibling();
+    }
+    None
 }
 
 #[test]
@@ -95,11 +113,22 @@ fn t23_commands_have_handlers_and_keys_in_far_and_tc() {
     }
     // Dialog keys reach handlers (they are registered here, not left NotImplemented).
     assert!(reg.has(cmd::DIALOG_OK) && reg.has(cmd::DIALOG_CANCEL));
-    // TC: Space toggles the selection.
-    let space: KeyChord = "Space".parse().unwrap();
+    // TC: Space toggles the selection, Ctrl+M is the multi-rename tool and "restore selection"
+    // (no TC equivalent) sits on Ctrl+Shift+R (M9).
+    let tc = keymap(Preset::Tc);
+    for (chord, command) in [
+        ("Space", cmd::SELECT_TOGGLE),
+        ("Ctrl+M", cmd::FILE_BATCH_RENAME),
+        ("Ctrl+Shift+R", cmd::SELECT_RESTORE),
+    ] {
+        let chord: KeyChord = chord.parse().unwrap();
+        assert_eq!(tc.resolve_main(chord, false), Some(command), "Tc: {chord}");
+    }
+    // Far keeps Ctrl+M = restore selection.
+    let chord: KeyChord = "Ctrl+M".parse().unwrap();
     assert_eq!(
-        keymap(Preset::Tc).resolve_main(space, false),
-        Some(cmd::SELECT_TOGGLE)
+        keymap(Preset::Far).resolve_main(chord, false),
+        Some(cmd::SELECT_RESTORE)
     );
 }
 
@@ -431,8 +460,22 @@ fn navigation_scenario() {
     settle(&ctx);
     assert!(!ctx.modal_open());
     assert_eq!(loc(&ctx, LEFT), local(&left.path().join("a")));
-    hotlist::edit(&ctx);
+    // Enter activates the focused dialog button instead of picking a row / saving and closing.
+    ctx.execute(cmd::PANEL_HOTLIST);
     assert!(ctx.modal_open());
+    let edit = find_button(win.window.upcast_ref(), "Edit...").unwrap();
+    edit.grab_focus();
+    assert_eq!(stack.focus_widget(), Some(edit.clone().upcast()));
+    ctx.execute(cmd::DIALOG_OK);
+    assert!(ctx.modal_open(), "Edit opened the hotlist editor");
+    assert_eq!(loc(&ctx, LEFT), local(&left.path().join("a")));
+    let remove = find_button(win.window.upcast_ref(), "Remove").unwrap();
+    remove.grab_focus();
+    ctx.execute(cmd::DIALOG_OK);
+    assert!(
+        ctx.modal_open(),
+        "Remove acted without treating Enter as Save and Close"
+    );
     ctx.execute(cmd::DIALOG_CANCEL);
     assert!(!ctx.modal_open());
 
