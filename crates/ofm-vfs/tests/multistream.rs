@@ -299,6 +299,94 @@ fn endless_empty_streams_are_refused() {
     assert_corrupt(&bytes, "empty members");
 }
 
+/// One compressed stream with a checksum (zstd stores none unless asked).
+fn checksummed(format: ArchiveFormat, data: &[u8]) -> Vec<u8> {
+    if format != ArchiveFormat::TarZst {
+        return compress(format, data);
+    }
+    let mut e = zstd::stream::write::Encoder::new(Vec::new(), 1).unwrap();
+    e.include_checksum(true).unwrap();
+    e.write_all(data).unwrap();
+    e.finish().unwrap()
+}
+
+/// Damage only the codec's own check can see: the tar is whole, the end marker included.
+fn damaged_trailers(format: ArchiveFormat, good: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+    // From the end: gzip CRC32 + size; bzip2 stream CRC; xz footer magic; zstd checksum.
+    let at = good.len()
+        - match format {
+            ArchiveFormat::TarGz => 8,
+            ArchiveFormat::TarBz2 => 3,
+            ArchiveFormat::TarXz => 1,
+            _ => 2,
+        };
+    let mut flipped = good.to_vec();
+    flipped[at] ^= 0x10;
+    let cut = good[..good.len() - 3].to_vec();
+    vec![("flipped", flipped), ("cut", cut)]
+}
+
+#[test]
+fn a_damaged_end_of_stream_fails_the_visit() {
+    let files = vec![("a", noise(20_000, 5)), ("b", b"bee".to_vec())];
+    // As written by GNU tar: padded to a 10 KiB record.
+    let mut padded = tar_of(&files);
+    padded.resize(padded.len().next_multiple_of(10_240), 0);
+    for format in FORMATS {
+        for (tar, shape) in [(&tar_of(&files), "bare"), (&padded, "padded")] {
+            // One stream, and the end marker in the second of two.
+            let split = [
+                checksummed(format, &tar[..1000]),
+                checksummed(format, &tar[1000..]),
+            ];
+            for good in [checksummed(format, tar), split.concat()] {
+                assert_complete(&good, &files, &format!("{format:?} {shape}"));
+                for (kind, bad) in damaged_trailers(format, &good) {
+                    let what = format!("{format:?} {shape} {kind}");
+                    assert_corrupt(&bad, &what);
+                    assert_single_entry(&bad, &what);
+                }
+            }
+        }
+    }
+}
+
+/// Browsing still works; reading even one entry to the end does not claim success, while a
+/// visitor that stops on purpose gets its own error back.
+fn assert_single_entry(bytes: &[u8], what: &str) {
+    let archive = on_disk(bytes);
+    let passwords = PasswordSource::none();
+    let cancel = CancelToken::new();
+    let limits = ArchiveLimits::default();
+    let mut reader = open_archive(&archive.path, &passwords, &limits, &cancel)
+        .unwrap_or_else(|e| panic!("{what}: listing: {e}"));
+    let first = reader.index().lookup(Path::new("a")).unwrap().id;
+    let read = reader.read_entry(first, &mut std::io::sink(), &cancel);
+    assert!(
+        matches!(read, Err(ArchiveError::Corrupt { .. })),
+        "{what}: {read:?}"
+    );
+    let stopped = reader.visit(&[first], &cancel, &mut |_, _| Err(ArchiveError::Cancelled));
+    assert!(
+        matches!(stopped, Err(ArchiveError::Cancelled)),
+        "{what}: {stopped:?}"
+    );
+}
+
+/// Only the stream with the end marker is read to its end, not what comes after it.
+#[test]
+fn damage_behind_the_archive_is_not_looked_at() {
+    let files = vec![("a", b"1".to_vec())];
+    for format in FORMATS {
+        let first = checksummed(format, &tar_of(&files));
+        let second = checksummed(format, &tar_of(&files));
+        for (kind, bad) in damaged_trailers(format, &second) {
+            let bytes = [first.clone(), bad].concat();
+            assert_complete(&bytes, &files, &format!("{format:?} {kind}"));
+        }
+    }
+}
+
 fn skippable(len: u32) -> Vec<u8> {
     let mut frame = vec![0x5A, 0x2A, 0x4D, 0x18];
     frame.extend(len.to_le_bytes());

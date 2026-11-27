@@ -158,6 +158,8 @@ pub(crate) struct MultiStream<R: Read> {
     state: State<R>,
     /// A stream (or skippable frame) has been seen.
     started: bool,
+    /// End with the current stream instead of looking for another one.
+    last: bool,
     empty_streams: u32,
 }
 
@@ -170,8 +172,15 @@ impl<R: Read> MultiStream<R> {
             path: path.to_owned(),
             state: State::Between(Input::new(inner)),
             started: false,
+            last: false,
             empty_streams: 0,
         }
+    }
+
+    /// Report the end where the stream being decoded ends: what follows it is not looked at.
+    /// Reading up to there is what makes the codec compare its checksum.
+    pub(crate) fn stop_after_current(&mut self) {
+        self.last = true;
     }
 
     /// Look at what follows: the next stream, or the end.
@@ -257,6 +266,7 @@ impl<R: Read> Read for MultiStream<R> {
             match std::mem::replace(&mut self.state, State::Failed) {
                 State::Between(input) => self.state = self.next_stream(input)?,
                 State::Inside(mut member) => match member.read(buf) {
+                    Ok(0) if self.last => self.state = State::End,
                     Ok(0) => {
                         self.state = State::Between(member.into_input());
                         self.count_empty()?;

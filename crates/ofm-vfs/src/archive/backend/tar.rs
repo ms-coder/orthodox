@@ -1,6 +1,12 @@
 //! tar backend: tar, tar.gz, tar.bz2, tar.xz, tar.zst (T6.1). Crates `tar`, `flate2`, `bzip2`,
 //! `lzma-rust2` (xz), `zstd`; decompression is in [`super::multistream`].
 //!
+//! A codec compares its checksum at the end of its stream (or block), which lies behind the tar
+//! end-of-archive marker. So after a `visit` pass reached the marker, the rest of the compressed
+//! stream holding it is read too ([`TarStream::verify_tail`]): damage that still decodes is
+//! reported as `Corrupt`, not as success. Indexing does not do this, so a damaged archive can
+//! still be browsed. A visitor that returns an error ends the pass without the check.
+//!
 //! The index is one sequential pass (no seeking in compressed streams). The inner tar header is
 //! verified by checksum at open, so a compressed stream that is not a tar never reaches this
 //! backend (`detect_format` filters first) and mid-stream corruption surfaces as `Corrupt` for
@@ -126,6 +132,53 @@ fn tar_raw_entry(entry: &tar::Entry<'_, impl Read>, path: &Path) -> Result<RawEn
     Ok(raw)
 }
 
+/// What the tar bytes are read from.
+enum Source {
+    Plain(std::fs::File),
+    Compressed(Box<MultiStream<std::fs::File>>),
+}
+
+impl Read for Source {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Source::Plain(file) => file.read(buf),
+            Source::Compressed(streams) => streams.read(buf),
+        }
+    }
+}
+
+/// The tar byte stream of one archive file.
+pub(crate) struct TarStream(Fused<Source>);
+
+impl Read for TarStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+impl TarStream {
+    /// Call once the tar reader reached the end of the archive: reads the rest of the compressed
+    /// stream it stopped in, so that its checksum is compared. A plain tar has none.
+    fn verify_tail(&mut self, archive: &Path, cancel: &CancelToken) -> Result<(), ArchiveError> {
+        match self.0.get_mut() {
+            Source::Plain(_) => return Ok(()),
+            Source::Compressed(streams) => streams.stop_after_current(),
+        }
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            if cancel.is_cancelled() {
+                return Err(ArchiveError::Cancelled);
+            }
+            match self.read(&mut buf) {
+                Ok(0) => return Ok(()),
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(map_io(archive, e)),
+            }
+        }
+    }
+}
+
 /// Opens the (possibly decompressed) tar byte stream with codec memory caps applied. Compressed
 /// files may hold several streams ([`MultiStream`]). The result is [`Fused`]: indexing, visiting
 /// and format probing all reach the decoder through it.
@@ -133,7 +186,7 @@ pub(crate) fn open_tar_stream(
     path: &Path,
     format: ArchiveFormat,
     limits: &ArchiveLimits,
-) -> Result<Box<dyn Read>, ArchiveError> {
+) -> Result<TarStream, ArchiveError> {
     let codec = match format {
         ArchiveFormat::Tar => None,
         ArchiveFormat::TarGz => Some(Codec::Gzip),
@@ -148,19 +201,19 @@ pub(crate) fn open_tar_stream(
         }
     };
     let file = std::fs::File::open(path).map_err(|e| ArchiveError::io(path, e))?;
-    let stream: Box<dyn Read> = match codec {
-        Some(codec) => Box::new(MultiStream::new(file, codec, limits, path)),
-        None => Box::new(file),
+    let source = match codec {
+        Some(codec) => Source::Compressed(Box::new(MultiStream::new(file, codec, limits, path))),
+        None => Source::Plain(file),
     };
-    Ok(Box::new(Fused::new(stream)))
+    Ok(TarStream(Fused::new(source)))
 }
 
 /// Reads and validates the first tar block, returning a reader positioned at the archive start
 /// (the validated block is replayed before the stream).
 fn start_index_pass(
-    stream: Box<dyn Read>,
+    stream: TarStream,
     path: &Path,
-) -> Result<PrependReader<Box<dyn Read>>, ArchiveError> {
+) -> Result<PrependReader<TarStream>, ArchiveError> {
     let mut stream = stream;
     let mut block = [0u8; 512];
     let mut filled = 0;
@@ -274,7 +327,8 @@ impl ArchiveReader for TarReader {
                     });
                 }
             }
-            Ok::<_, ArchiveError>(())
+            // Every entry was delivered or skipped: now the end of the compressed stream.
+            tar.into_inner().inner.verify_tail(&archive, cancel)
         })?;
         // Synthetic directories (never present in the stream) still get their f call.
         let mut synthetic: Vec<EntryId> = ids
@@ -364,6 +418,21 @@ impl TarReader {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_tail_honours_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.gz");
+        std::fs::write(&path, [0x1F, 0x8B]).unwrap();
+        let limits = ArchiveLimits::default();
+        let mut stream = open_tar_stream(&path, ArchiveFormat::TarGz, &limits).unwrap();
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(matches!(
+            stream.verify_tail(&path, &cancel),
+            Err(ArchiveError::Cancelled)
+        ));
+    }
 
     #[test]
     fn prepend_reader_replays_head() {

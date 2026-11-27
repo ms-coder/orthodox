@@ -540,3 +540,29 @@ fn a_gzip_bomb_is_stopped_by_the_ratio_guard() {
         assert_eq!(md.len(), size as u64);
     }
 }
+
+/// A compressed tar whose data decodes but fails the codec's checksum, which lies behind the
+/// last entry: the job must not report success.
+#[test]
+fn damaged_compressed_tar_fails_the_job() {
+    if !have("gzip") || !have("tar") {
+        eprintln!("SKIP: no gzip/tar");
+        return;
+    }
+    let tmp = Tmp::new("extract-bad-trailer");
+    let src = tmp.path().join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::write(src.join("a.txt"), b"hello").unwrap();
+    sh(&src, "tar -cf - a.txt | gzip > ../a.tar.gz");
+    let archive = tmp.path().join("a.tar.gz");
+    let mut bytes = std::fs::read(&archive).unwrap();
+    let crc = bytes.len() - 8;
+    bytes[crc] ^= 1;
+    std::fs::write(&archive, bytes).unwrap();
+
+    let dst = tmp.dst();
+    let out = extract(&archive, &[], &dst, ExtractOpts::default());
+    assert!(!out.is_success(), "{out:?}");
+    assert!(format!("{out:?}").contains("checksum"), "{out:?}");
+    assert_no_part_files(&dst);
+}
