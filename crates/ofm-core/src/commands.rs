@@ -130,6 +130,10 @@ pub mod cmd {
     pub const SELECT_EXTEND_UP: CommandId = CommandId::new("select.extend_up");
     /// Extend selection down.
     pub const SELECT_EXTEND_DOWN: CommandId = CommandId::new("select.extend_down");
+    /// Extend selection to the previous column.
+    pub const SELECT_EXTEND_LEFT: CommandId = CommandId::new("select.extend_left");
+    /// Extend selection to the next column.
+    pub const SELECT_EXTEND_RIGHT: CommandId = CommandId::new("select.extend_right");
     /// Extend selection page up.
     pub const SELECT_EXTEND_PAGE_UP: CommandId = CommandId::new("select.extend_page_up");
     /// Extend selection page down.
@@ -574,6 +578,16 @@ pub const ALL: &[CommandInfo] = &[
     CommandInfo {
         id: cmd::SELECT_EXTEND_DOWN,
         title: "Extend selection down",
+        context: KeyContext::Panels,
+    },
+    CommandInfo {
+        id: cmd::SELECT_EXTEND_LEFT,
+        title: "Extend selection to previous column",
+        context: KeyContext::Panels,
+    },
+    CommandInfo {
+        id: cmd::SELECT_EXTEND_RIGHT,
+        title: "Extend selection to next column",
         context: KeyContext::Panels,
     },
     CommandInfo {

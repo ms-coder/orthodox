@@ -58,6 +58,8 @@ const T23_BINDINGS: &[(&str, CommandId)] = &[
     ("Ins", cmd::SELECT_TOGGLE),
     ("Shift+Up", cmd::SELECT_EXTEND_UP),
     ("Shift+Down", cmd::SELECT_EXTEND_DOWN),
+    ("Shift+Left", cmd::SELECT_EXTEND_LEFT),
+    ("Shift+Right", cmd::SELECT_EXTEND_RIGHT),
     ("Shift+PgUp", cmd::SELECT_EXTEND_PAGE_UP),
     ("Shift+PgDn", cmd::SELECT_EXTEND_PAGE_DOWN),
     ("Shift+Home", cmd::SELECT_EXTEND_HOME),

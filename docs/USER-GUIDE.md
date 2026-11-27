@@ -370,8 +370,10 @@ Main window with the file panels (the normal state).
 | Shift+Down | Extend selection down | `select.extend_down` |
 | Ctrl+Down | Quick search: next match | `panel.quicksearch_next` |
 | Left | Cursor left (previous column) | `panel.cursor_left` |
+| Shift+Left | Extend selection to previous column | `select.extend_left` |
 | Alt+Left | History back | `panel.history_back` |
 | Right | Cursor right (next column) | `panel.cursor_right` |
+| Shift+Right | Extend selection to next column | `select.extend_right` |
 | Alt+Right | History forward | `panel.history_forward` |
 | PgUp | Page up | `panel.page_up` |
 | Shift+PgUp | Extend selection page up | `select.extend_page_up` |
@@ -555,8 +557,10 @@ Main window with the file panels (the normal state).
 | Shift+Down | Extend selection down | `select.extend_down` |
 | Ctrl+Down | Quick search: next match | `panel.quicksearch_next` |
 | Left | Cursor left (previous column) | `panel.cursor_left` |
+| Shift+Left | Extend selection to previous column | `select.extend_left` |
 | Alt+Left | History back | `panel.history_back` |
 | Right | Cursor right (next column) | `panel.cursor_right` |
+| Shift+Right | Extend selection to next column | `select.extend_right` |
 | Alt+Right | History forward | `panel.history_forward` |
 | PgUp | Page up | `panel.page_up` |
 | Shift+PgUp | Extend selection page up | `select.extend_page_up` |
@@ -744,8 +748,10 @@ Main window with the file panels (the normal state).
 | Shift+Down | Extend selection down | `select.extend_down` |
 | Ctrl+Down | Quick search: next match | `panel.quicksearch_next` |
 | Left | Cursor left (previous column) | `panel.cursor_left` |
+| Shift+Left | Extend selection to previous column | `select.extend_left` |
 | Alt+Left | History back | `panel.history_back` |
 | Right | Cursor right (next column) | `panel.cursor_right` |
+| Shift+Right | Extend selection to next column | `select.extend_right` |
 | Alt+Right | History forward | `panel.history_forward` |
 | PgUp | Page up | `panel.page_up` |
 | Shift+PgUp | Extend selection page up | `select.extend_page_up` |

@@ -90,6 +90,8 @@ hidden files (mc: M-.).
 | `select.toggle` | panels | Toggle selection and move down | `Ins`, `Space` | = | `Ins`, `Ctrl+T`, `Space` |
 | `select.extend_up` | panels | Extend selection up | `Shift+Up` | = | = |
 | `select.extend_down` | panels | Extend selection down | `Shift+Down` | = | = |
+| `select.extend_left` | panels | Extend selection to previous column | `Shift+Left` | = | = |
+| `select.extend_right` | panels | Extend selection to next column | `Shift+Right` | = | = |
 | `select.extend_page_up` | panels | Extend selection page up | `Shift+PgUp` | = | = |
 | `select.extend_page_down` | panels | Extend selection page down | `Shift+PgDn` | = | = |
 | `select.extend_home` | panels | Extend selection to first | `Shift+Home` | = | = |
