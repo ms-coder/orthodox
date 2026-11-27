@@ -6,9 +6,9 @@
 //! than the overlap ([`MIN_OVERLAP`]) that span a chunk boundary may be missed (documented —
 //! regex match length is unbounded).
 //!
-//! Case-insensitive *text* search folds ASCII only (up to four byte variants: as-is, lower,
-//! Capitalized, UPPER); Unicode folding is not byte-compatible with arbitrary encodings, so
-//! it is out of scope for v1.0. Case-insensitive *regex* search delegates to the regex engine
+//! Case-insensitive *text* search folds ASCII letters only (up to four variants of the text:
+//! as-is, lower, Capitalized, UPPER, each then encoded); Unicode folding is out of scope for
+//! v1.0. Text that the encoding cannot express matches nothing. Case-insensitive *regex* search delegates to the regex engine
 //! and is Unicode-aware when the pattern is valid UTF-8.
 //!
 //! UTF-16 alignment: in UTF-16LE/BE modes every reported match (text, hex, or regex) must
@@ -105,13 +105,18 @@ pub struct PreparedNeedle {
 
 #[derive(Debug, Clone)]
 enum PreparedKind {
-    /// Literal byte variants (memmem), searched in order; the minimum offset wins.
+    /// Literal byte variants (memmem); the match nearest in the search direction wins.
     Bytes(Vec<Vec<u8>>),
     /// Compiled byte regex.
     Regex(regex::bytes::Regex),
 }
 
 impl PreparedNeedle {
+    /// True for text the document's encoding cannot express.
+    fn never_matches(&self) -> bool {
+        matches!(&self.kind, PreparedKind::Bytes(variants) if variants.is_empty())
+    }
+
     /// Byte alignment matches must honour: 2 in UTF-16 modes (matches may only start at
     /// even offsets), 1 otherwise.
     pub fn unit_align(&self) -> usize {
@@ -135,8 +140,10 @@ impl Needle {
                 if s.is_empty() {
                     return Err(SearchError::EmptyNeedle);
                 }
-                let raw = encode_text(&s, encoding);
-                PreparedKind::Bytes(byte_variants(&raw, opts.case_sensitive))
+                let variants = case_variants(&s, opts.case_sensitive);
+                // No variants if the encoding cannot express the text: nothing matches.
+                let encoded = variants.iter().filter_map(|v| encode_text(v, encoding));
+                PreparedKind::Bytes(encoded.collect())
             }
             Needle::Hex(v) => {
                 if v.is_empty() {
@@ -158,38 +165,39 @@ impl Needle {
     }
 }
 
-/// Encode `text` in `encoding` as raw bytes.
-fn encode_text(text: &str, encoding: Encoding) -> Vec<u8> {
+/// Encode `text` in `encoding` as raw bytes; `None` if the encoding has no form for some
+/// character of it (the encoder would substitute an HTML reference such as `&#26085;`).
+fn encode_text(text: &str, encoding: Encoding) -> Option<Vec<u8>> {
     match encoding {
-        Encoding::Utf8 => text.as_bytes().to_vec(),
-        Encoding::Utf16Le => text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect(),
-        Encoding::Utf16Be => text.encode_utf16().flat_map(|u| u.to_be_bytes()).collect(),
-        _ => encoding_rs::Encoding::for_label(encoding.name().as_bytes()).map_or_else(
-            || text.as_bytes().to_vec(),
-            |e| {
-                let (cow, _, _) = e.encode(text);
-                cow.into_owned()
-            },
-        ),
+        Encoding::Utf8 => Some(text.as_bytes().to_vec()),
+        Encoding::Utf16Le => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        Encoding::Utf16Be => Some(text.encode_utf16().flat_map(u16::to_be_bytes).collect()),
+        _ => {
+            let legacy = encoding_rs::Encoding::for_label(encoding.name().as_bytes())?;
+            let (bytes, _, unmappable) = legacy.encode(text);
+            (!unmappable).then(|| bytes.into_owned())
+        }
     }
 }
 
 /// ASCII case variants of a literal (an extension of grep's three-way trick). Any
 /// single-case haystack word matches one of: as-is, all-lower, Capitalized, UPPER. Mixed-case
 /// haystack like `hELLo` only matches when the user types it exactly (the as-is variant).
-/// Non-ASCII bytes pass through unchanged.
-fn byte_variants(raw: &[u8], case_sensitive: bool) -> Vec<Vec<u8>> {
-    if case_sensitive || !raw.iter().any(|b| b.is_ascii_alphabetic()) {
-        return vec![raw.to_vec()];
+///
+/// Folds characters, before encoding: in UTF-16 a byte that looks like an ASCII letter may be
+/// half of an unrelated character. Non-ASCII characters pass through unchanged.
+fn case_variants(text: &str, case_sensitive: bool) -> Vec<String> {
+    let mut out = vec![text.to_owned()];
+    if case_sensitive {
+        return out;
     }
-    let lower: Vec<u8> = raw.iter().map(|b| b.to_ascii_lowercase()).collect();
-    let upper: Vec<u8> = raw.iter().map(|b| b.to_ascii_uppercase()).collect();
+    let lower = text.to_ascii_lowercase();
     let mut title = lower.clone();
-    if let Some(first) = raw.iter().position(|b| b.is_ascii_alphabetic()) {
-        title[first] = raw[first].to_ascii_uppercase();
+    if let Some(i) = title.find(|c: char| c.is_ascii_alphabetic()) {
+        // An ASCII letter is one byte, so `i..=i` is exactly that character.
+        title[i..=i].make_ascii_uppercase();
     }
-    let mut out: Vec<Vec<u8>> = Vec::new();
-    for v in [raw.to_vec(), lower, title, upper] {
+    for v in [lower, title, text.to_ascii_uppercase()] {
         if !out.contains(&v) {
             out.push(v);
         }

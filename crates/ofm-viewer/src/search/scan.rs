@@ -76,7 +76,8 @@ pub(super) fn forward(
 ) -> Result<Option<Match>, SearchError> {
     let overlap = overlap_for(needle);
     let len = doc.len();
-    let mut pos = from;
+    // A needle that cannot match need not read the file.
+    let mut pos = if needle.never_matches() { len } else { from };
     while pos < len.min(limit) {
         check(cancel)?;
         let base = pos.saturating_sub(CONTEXT);
@@ -177,7 +178,7 @@ pub(super) fn backward(
         PreparedKind::Bytes(_) => 0,
         PreparedKind::Regex(_) => MIN_OVERLAP as u64,
     };
-    let mut end = hi;
+    let mut end = if needle.never_matches() { lo } else { hi };
     while end > lo {
         check(cancel)?;
         let core = end.saturating_sub(CHUNK).max(lo);

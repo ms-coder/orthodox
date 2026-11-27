@@ -212,3 +212,66 @@ fn backward_empty_regex_matches_progress_and_cancel() {
     let err = find_prev(&doc, &n, doc.len(), &strict, &cancel).unwrap_err();
     assert!(matches!(err, SearchError::Cancelled));
 }
+
+/// Offsets of the first hit searching forward and the last one searching backward.
+fn first_and_last(
+    doc: &Document,
+    text: &str,
+    encoding: Encoding,
+    opts: &SearchOptions,
+) -> (Option<u64>, Option<u64>) {
+    let n = Needle::Text(text.into()).prepare(encoding, opts).unwrap();
+    let next = find_next(doc, &n, 0, opts, &no_cancel()).unwrap();
+    let prev = find_prev(doc, &n, doc.len(), opts, &no_cancel()).unwrap();
+    (next.map(|m| m.offset), prev.map(|m| m.offset))
+}
+
+#[test]
+fn utf16_case_folding_changes_characters_not_bytes() {
+    let folded = SearchOptions::default();
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be] {
+        let doc = |text: &str| {
+            let bytes: Vec<u8> = text
+                .encode_utf16()
+                .flat_map(|u| match encoding {
+                    Encoding::Utf16Be => u.to_be_bytes(),
+                    _ => u.to_le_bytes(),
+                })
+                .collect();
+            doc_with(&bytes)
+        };
+        // U+0141 and U+0161 differ by 0x20 in one byte: not a case pair.
+        let (_d, other) = doc("\u{161}\u{161}");
+        let found = first_and_last(&other, "\u{141}", encoding, &folded);
+        assert_eq!(found, (None, None), "{encoding:?}");
+        // ASCII letters still fold, next to a character that stays as it is.
+        let (_d, upper) = doc("-\u{141}AW \u{141}aw");
+        let found = first_and_last(&upper, "\u{141}aw", encoding, &folded);
+        assert_eq!(found, (Some(2), Some(10)), "{encoding:?}");
+    }
+}
+
+#[test]
+fn text_a_legacy_encoding_cannot_express_matches_nothing() {
+    // The encoder would otherwise substitute an HTML character reference and search for that.
+    let (_d, doc) = doc_with(b"&#26085; a&#26085; A&#26085;");
+    for encoding in [
+        Encoding::Windows1251,
+        Encoding::Ibm866,
+        Encoding::Koi8R,
+        Encoding::Iso8859_1,
+    ] {
+        for case_sensitive in [true, false] {
+            for wrap in [true, false] {
+                let opts = SearchOptions {
+                    case_sensitive,
+                    wrap,
+                };
+                for text in ["\u{65e5}", "a\u{65e5}"] {
+                    let found = first_and_last(&doc, text, encoding, &opts);
+                    assert_eq!(found, (None, None), "{encoding:?} {text:?} {opts:?}");
+                }
+            }
+        }
+    }
+}
