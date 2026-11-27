@@ -8,7 +8,7 @@
 //!
 //! Case-insensitive *text* search folds ASCII letters only (up to four variants of the text:
 //! as-is, lower, Capitalized, UPPER, each then encoded); Unicode folding is out of scope for
-//! v1.0. Case-insensitive *regex* search delegates to the regex engine
+//! v1.0. Text that the encoding cannot express matches nothing. Case-insensitive *regex* search delegates to the regex engine
 //! and is Unicode-aware when the pattern is valid UTF-8.
 //!
 //! UTF-16 alignment: in UTF-16LE/BE modes every reported match (text, hex, or regex) must
@@ -112,6 +112,11 @@ enum PreparedKind {
 }
 
 impl PreparedNeedle {
+    /// True for text the document's encoding cannot express.
+    fn never_matches(&self) -> bool {
+        matches!(&self.kind, PreparedKind::Bytes(variants) if variants.is_empty())
+    }
+
     /// Byte alignment matches must honour: 2 in UTF-16 modes (matches may only start at
     /// even offsets), 1 otherwise.
     pub fn unit_align(&self) -> usize {
@@ -136,7 +141,9 @@ impl Needle {
                     return Err(SearchError::EmptyNeedle);
                 }
                 let variants = case_variants(&s, opts.case_sensitive);
-                PreparedKind::Bytes(variants.iter().map(|v| encode_text(v, encoding)).collect())
+                // No variants if the encoding cannot express the text: nothing matches.
+                let encoded = variants.iter().filter_map(|v| encode_text(v, encoding));
+                PreparedKind::Bytes(encoded.collect())
             }
             Needle::Hex(v) => {
                 if v.is_empty() {
@@ -158,19 +165,18 @@ impl Needle {
     }
 }
 
-/// Encode `text` in `encoding` as raw bytes.
-fn encode_text(text: &str, encoding: Encoding) -> Vec<u8> {
+/// Encode `text` in `encoding` as raw bytes; `None` if the encoding has no form for some
+/// character of it (the encoder would substitute an HTML reference such as `&#26085;`).
+fn encode_text(text: &str, encoding: Encoding) -> Option<Vec<u8>> {
     match encoding {
-        Encoding::Utf8 => text.as_bytes().to_vec(),
-        Encoding::Utf16Le => text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect(),
-        Encoding::Utf16Be => text.encode_utf16().flat_map(|u| u.to_be_bytes()).collect(),
-        _ => encoding_rs::Encoding::for_label(encoding.name().as_bytes()).map_or_else(
-            || text.as_bytes().to_vec(),
-            |e| {
-                let (cow, _, _) = e.encode(text);
-                cow.into_owned()
-            },
-        ),
+        Encoding::Utf8 => Some(text.as_bytes().to_vec()),
+        Encoding::Utf16Le => Some(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        Encoding::Utf16Be => Some(text.encode_utf16().flat_map(u16::to_be_bytes).collect()),
+        _ => {
+            let legacy = encoding_rs::Encoding::for_label(encoding.name().as_bytes())?;
+            let (bytes, _, unmappable) = legacy.encode(text);
+            (!unmappable).then(|| bytes.into_owned())
+        }
     }
 }
 
