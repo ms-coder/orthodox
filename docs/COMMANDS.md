@@ -13,7 +13,7 @@ Non-numpad laptops (T8.12): besides the Gray chords, every preset has a non-keyp
 for each selection command. Select / deselect by mask are `Ctrl+=` / `Ctrl+-` in far and mc
 (where `Alt+letter` starts a quick search) and `Alt+M` / `Alt+Shift+M` in tc. All presets:
 `Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all, `Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
-is empty; once the line has text, `Space` belongs to it (the `[cmdline]` section wins, as for
+is empty and the panels are shown; once the line has text (or in the terminal view), `Space` belongs to it (the `[cmdline]` section wins, as for
 `Tab`).
 
 Preset notes (M9, F29): key sequences do not exist (ADR-0005), so mc's Ctrl+X chords map to the

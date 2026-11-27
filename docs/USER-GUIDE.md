@@ -78,7 +78,7 @@ folder opens in a new tab. You can also open a folder with OFM from other applic
 
 Select files and press `Ctrl+Shift+M`. The names open in your editor, one per line.
 Change them, save and close. OFM shows a preview before it renames.
-Keep the number and order of the lines. `Ctrl+Alt+Z` undoes the last batch.
+Keep the number and order of the lines. `Ctrl+Alt+Z` (or **Files > Undo last batch rename**) undoes the last batch.
 
 ### View and edit
 
@@ -123,6 +123,8 @@ Compare by name, size and time (default), by name, by name and size, or by conte
 
 Three themes ship: **Far Blue** (default), **Commander Light** and **Adwaita**
 (follows the GNOME light or dark setting). `Ctrl+Alt+T` switches to the next one and OFM remembers it.
+While GNOME's high contrast is on, Far Blue and Commander Light (and your own themes with fixed
+colours) are drawn like Adwaita; your choice is kept. GNOME's large text applies to all themes.
 
 ### Your own theme
 
