@@ -23,4 +23,5 @@ toml_edit = "0.25"
 notify = "8"
 
 [dev-dependencies]
+ofm-testkit = { path = "../ofm-testkit" }
 tempfile = "3"

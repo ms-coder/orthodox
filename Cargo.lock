@@ -1390,6 +1390,7 @@ dependencies = [
  "libc",
  "notify",
  "ofm-core",
+ "ofm-testkit",
  "serde",
  "tempfile",
  "thiserror",
@@ -1403,6 +1404,7 @@ version = "0.1.0"
 dependencies = [
  "criterion 0.5.1",
  "libc",
+ "ofm-testkit",
  "proptest",
  "serde",
  "tempfile",
@@ -1464,6 +1466,7 @@ dependencies = [
  "lzma-rust2",
  "notify",
  "ofm-core",
+ "ofm-testkit",
  "proptest",
  "rustix",
  "sevenz-rust2",
