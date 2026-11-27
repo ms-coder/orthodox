@@ -322,11 +322,11 @@ fn fuzz_command_line_and_osc7() {
         }
 
         let ctx = ExpandCtx {
-            cursor: rng.chance(70).then(|| name.as_os_str()),
+            cursor: rng.chance(70).then_some(name.as_os_str()),
             selection: &names[..rng.below(names.len().min(3) + 1)],
             dir: &path,
             other_dir: Path::new("/o"),
-            other_cursor: rng.chance(50).then(|| name.as_os_str()),
+            other_cursor: rng.chance(50).then_some(name.as_os_str()),
         };
         let valid = validate_template(&line);
         if let Ok(e) = expand(&line, &ctx, QuoteStyle::Posix) {

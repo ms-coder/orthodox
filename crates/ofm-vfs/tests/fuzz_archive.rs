@@ -529,7 +529,7 @@ mod tars {
 
     /// Recompute the checksum of every block that looks like a header.
     pub fn fix_checksums(data: &mut [u8]) {
-        for block in data.chunks_exact_mut(512) {
+        for block in data.as_chunks_mut::<512>().0 {
             if &block[257..262] != b"ustar" {
                 continue;
             }
@@ -611,12 +611,16 @@ mod sevens {
         let mut w = ArchiveWriter::new(Cursor::new(Vec::new())).ok()?;
         w.set_content_methods(methods);
         w.set_encrypt_header(encrypt_header);
-        let mut dir = ArchiveEntry::default();
-        dir.name = "emptydir".into();
-        dir.is_directory = true;
+        let dir = ArchiveEntry {
+            name: "emptydir".into(),
+            is_directory: true,
+            ..ArchiveEntry::default()
+        };
         w.push_archive_entry(dir, None::<&[u8]>).ok()?;
-        let mut empty = ArchiveEntry::default();
-        empty.name = "empty".into();
+        let empty = ArchiveEntry {
+            name: "empty".into(),
+            ..ArchiveEntry::default()
+        };
         w.push_archive_entry(empty, None::<&[u8]>).ok()?;
         let all = entries();
         if solid {

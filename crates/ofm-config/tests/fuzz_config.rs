@@ -315,17 +315,14 @@ fn fuzz_user_menu() {
 
         fuzz::put(&here.join(".ofm-menu.toml"), input);
         let (mut trust, _) = TrustStore::load(&d.paths);
-        match trust.local_menu_status(&here) {
-            Ok(LocalMenuStatus::Untrusted { hash, .. }) => {
-                if rng.chance(30) {
-                    trust.trust(&here, &hash).unwrap();
-                    assert!(matches!(
-                        trust.local_menu_status(&here),
-                        Ok(LocalMenuStatus::Trusted { .. })
-                    ));
-                }
-            }
-            Ok(_) | Err(_) => {}
+        if let Ok(LocalMenuStatus::Untrusted { hash, .. }) = trust.local_menu_status(&here)
+            && rng.chance(30)
+        {
+            trust.trust(&here, &hash).unwrap();
+            assert!(matches!(
+                trust.local_menu_status(&here),
+                Ok(LocalMenuStatus::Trusted { .. })
+            ));
         }
 
         let names = [OsString::from("a b"), OsString::from("-x'\"$(y)")];

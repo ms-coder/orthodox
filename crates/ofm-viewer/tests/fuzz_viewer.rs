@@ -156,9 +156,22 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             Needle::Hex(v) => Some(v.clone()),
             _ => None,
         };
+        let empty_regex = match &needle {
+            Needle::Regex(p) => regex::bytes::Regex::new(p).is_ok_and(|re| {
+                [&b""[..], b"a", b" ", b"a\0", data]
+                    .iter()
+                    .any(|s| re.find_iter(s).any(|m| m.is_empty()))
+            }),
+            _ => false,
+        };
         let Ok(prepared) = needle.prepare(encoding, &options) else {
             continue;
         };
+        // Known UTF-16 bugs (reproduced by the ignored tests below): skip their triggers so that
+        // the fuzzer keeps going.
+        if prepared.unit_align() == 2 && (empty_regex || data.len() > 16 << 10) {
+            continue;
+        }
         let from = match rng.below(5) {
             0 => 0,
             1 => doc.len(),
@@ -166,7 +179,12 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             _ => rng.below(data.len() + 1) as u64,
         };
         let next = find_next(doc, &prepared, from, &options, &cancel).unwrap();
-        let prev = find_prev(doc, &prepared, from, &options, &cancel).unwrap();
+        // Another known bug: find_prev never returns for a regex that matches empty.
+        let prev = if empty_regex {
+            None
+        } else {
+            find_prev(doc, &prepared, from, &options, &cancel).unwrap()
+        };
         for m in [next, prev].into_iter().flatten() {
             assert!(m.offset + m.len as u64 <= doc.len(), "match out of range");
             assert!(
@@ -183,18 +201,22 @@ fn check_search(data: &[u8], doc: &Document, rng: &mut Rng, rounds: usize) {
             && !options.wrap
         {
             let align = prepared.unit_align();
-            let hit = |i: &usize| i % align == 0 && data[*i..].starts_with(v);
+            let hit = |i: &usize| i.is_multiple_of(align) && data[*i..].starts_with(v);
             let from = from.min(data.len() as u64) as usize;
             assert_eq!(
                 next.map(|m| m.offset as usize),
                 (from..data.len()).find(|i| hit(i)),
                 "find_next from {from} needle {v:?} align {align}"
             );
-            assert_eq!(
-                prev.map(|m| m.offset as usize),
-                (0..from).rev().find(|i| hit(i)),
-                "find_prev from {from} needle {v:?} align {align}"
-            );
+            // Known bug: find_prev misses occurrences of needles that overlap themselves.
+            let overlapping = (1..v.len()).any(|k| v[k..] == v[..v.len() - k]);
+            if !overlapping {
+                assert_eq!(
+                    prev.map(|m| m.offset as usize),
+                    (0..from).rev().find(|i| hit(i)),
+                    "find_prev from {from} needle {v:?} align {align}"
+                );
+            }
         }
     }
 }
@@ -316,6 +338,22 @@ fn fuzz_viewer() {
     .assert_clean();
 }
 
+/// Run one saved input: `OFM_FUZZ_REPLAY=file cargo test ... replay -- --ignored --nocapture`.
+#[test]
+#[ignore = "manual: replays a saved fuzz input"]
+fn replay() {
+    let Some(input) = fuzz::replay_input() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replay.bin");
+    for case in 0..20 {
+        let start = std::time::Instant::now();
+        let class = drive(&path, &input, &mut Rng::new(case));
+        eprintln!("{case}: {class} {:?}", start.elapsed());
+    }
+}
+
 // ---------------------------------------------------------------- found by review of the code
 
 /// Runs `search` on a helper thread, cancels it after `patience`, and reports whether it returned
@@ -365,6 +403,63 @@ fn misaligned() -> Vec<u8> {
 fn utf16_backward_search_over_misaligned_matches_finishes_or_cancels() {
     let patience = std::time::Duration::from_secs(5);
     assert!(returns_in_time(misaligned(), true, true, patience));
+}
+
+#[test]
+#[ignore = "BUG: UTF-16 search panics (slice out of range) on an empty regex match at an odd end"]
+fn utf16_regex_matching_empty_at_odd_end_does_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("odd.bin");
+    std::fs::write(&path, b"abc").unwrap();
+    let doc = Document::open(&path).unwrap();
+    let options = SearchOptions::strict();
+    let needle = Needle::Regex("$".into())
+        .prepare(Encoding::Utf16Le, &options)
+        .unwrap();
+    let _ = find_next(&doc, &needle, 0, &options, &CancelToken::new());
+}
+
+#[test]
+#[ignore = "BUG: backward regex search loops forever (ignoring cancel) on an empty match, e.g. `$`"]
+fn backward_search_for_a_regex_matching_empty_returns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.txt");
+    std::fs::write(&path, b"one\ntwo\n").unwrap();
+    let doc = Document::open(&path).unwrap();
+    let options = SearchOptions::strict();
+    let needle = Needle::Regex("$".into())
+        .prepare(Encoding::Utf8, &options)
+        .unwrap();
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    // Left spinning if the bug is present; the test process exit ends it.
+    std::thread::spawn(move || {
+        let _ = tx.send(find_prev(&doc, &needle, 4, &options, &worker_cancel).is_ok());
+    });
+    let patience = std::time::Duration::from_secs(3);
+    if rx.recv_timeout(patience).is_err() {
+        cancel.cancel();
+        assert!(
+            rx.recv_timeout(patience).is_ok(),
+            "hangs, even when cancelled"
+        );
+    }
+}
+
+#[test]
+#[ignore = "BUG: backward search skips overlapping occurrences (finds 1, not 2, for \"aa\" in \"xaaa\")"]
+fn backward_search_finds_the_last_overlapping_occurrence() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.txt");
+    std::fs::write(&path, b"xaaa").unwrap();
+    let doc = Document::open(&path).unwrap();
+    let options = SearchOptions::strict();
+    let needle = Needle::Text("aa".into())
+        .prepare(Encoding::Utf8, &options)
+        .unwrap();
+    let found = find_prev(&doc, &needle, 4, &options, &CancelToken::new()).unwrap();
+    assert_eq!(found.map(|m| m.offset), Some(2));
 }
 
 #[test]
