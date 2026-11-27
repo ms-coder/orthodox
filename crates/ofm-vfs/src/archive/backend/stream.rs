@@ -38,6 +38,11 @@ impl<R> Fused<R> {
             failure: None,
         }
     }
+
+    /// The wrapped reader, to change its settings. Never read through this.
+    pub(crate) fn get_mut(&mut self) -> &mut R {
+        &mut self.inner
+    }
 }
 
 impl<R: Read> Read for Fused<R> {
