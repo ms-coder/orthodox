@@ -44,6 +44,7 @@ pub const MENUS: &[MenuDef] = &[
             Cmd(cmd::FILE_PROPERTIES),
             Cmd(cmd::FILE_CALC_SIZE),
             Cmd(cmd::FILE_BATCH_RENAME),
+            Cmd(cmd::FILE_BATCH_RENAME_UNDO),
             Cmd(cmd::FILE_OPEN_WITH),
             Sep,
             Cmd(cmd::FILE_CLIPBOARD_COPY),

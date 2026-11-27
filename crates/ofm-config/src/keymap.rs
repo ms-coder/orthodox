@@ -607,6 +607,25 @@ mod tests {
         }
     }
 
+    /// F06: where Alt+letter starts a quick search, the mask commands leave Alt+letter alone.
+    #[test]
+    fn mask_chords_do_not_block_alt_letter_quick_search() {
+        for p in [Preset::Far, Preset::Mc] {
+            let km = Keymap::preset(p);
+            for c in ["Alt+M", "Alt+Shift+M"] {
+                assert_eq!(km.resolve_main(chord(c), false), None, "{p:?} {c}");
+            }
+            assert_eq!(
+                km.resolve_main(chord("Ctrl+="), false),
+                Some(cmd::SELECT_BY_MASK)
+            );
+            assert_eq!(
+                km.resolve_main(chord("Ctrl+-"), false),
+                Some(cmd::SELECT_UNMASK)
+            );
+        }
+    }
+
     #[test]
     fn lookup_and_resolution_order() {
         let km = Keymap::preset(Preset::Far);

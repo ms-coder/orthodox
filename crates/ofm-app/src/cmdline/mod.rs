@@ -93,6 +93,8 @@ impl CmdlineState {
     }
 }
 
+pub(crate) use ui::owns_focus;
+
 /// The window's [`CmdlineState`] (`None` only before [`install_state`] ran).
 pub fn state(ctx: &AppContext) -> Option<Rc<CmdlineState>> {
     ctx.ext.get::<CmdlineState>()
@@ -101,7 +103,7 @@ pub fn state(ctx: &AppContext) -> Option<Rc<CmdlineState>> {
 /// Register the `cmdline.*` commands (F11). Owned here: `cmdline.history_prev`,
 /// `cmdline.history_next`, `cmdline.history_list`, `cmdline.insert_name`,
 /// `cmdline.insert_fullpath`, `cmdline.insert_left_path`, `cmdline.insert_right_path`,
-/// `cmdline.execute`, `cmdline.clear`, `cmdline.complete`.
+/// `cmdline.execute`, `cmdline.clear`, `cmdline.complete`, `cmdline.insert_space`.
 pub fn install_commands(reg: &mut CommandRegistry) {
     reg.register(cmd::CMDLINE_HISTORY_PREV, ui::history_prev);
     reg.register(cmd::CMDLINE_HISTORY_NEXT, ui::history_next);
@@ -117,6 +119,7 @@ pub fn install_commands(reg: &mut CommandRegistry) {
     reg.register(cmd::CMDLINE_EXECUTE, ui::execute);
     reg.register(cmd::CMDLINE_CLEAR, ui::clear);
     reg.register(cmd::CMDLINE_COMPLETE, ui::complete);
+    reg.register(cmd::CMDLINE_INSERT_SPACE, ui::insert_space);
 }
 
 /// Create the [`CmdlineState`] in `ctx.ext` (the entry itself is built in `install_ui`).

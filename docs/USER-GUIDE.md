@@ -13,15 +13,16 @@ Contents: [Concepts](#concepts) | [Everyday tasks](#everyday-tasks) | [Themes](#
 
 - One panel is **active**. The other one is the default target for copy and move.
 - `Tab` switches panels. `Ctrl+P` hides or shows the other panel.
-- Each panel has tabs: `Ctrl+T` new, `Ctrl+W` close, `Ctrl+Shift+L` lock.
+- Each panel has tabs: `Ctrl+T` new (mc keys: `Ctrl+Shift+T`), `Ctrl+W` close, `Ctrl+Shift+L` lock.
 - A panel shows a folder, the inside of an archive, or a result list.
 
 ### Cursor and selection
 
 - The **cursor** is the highlighted row.
-- The **selection** is the set of marked files. `Ins` marks a file and moves down.
+- The **selection** is the set of marked files. `Ins` or `Space` marks a file and moves down
+  (`Space` types a space instead once the command line has text).
 - A command works on the selection. Without a selection it works on the cursor file.
-- Select by mask: `Alt+M` or keypad `+`. Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
+- Select by mask: `Ctrl+=` or keypad `+` (Total Commander keys: `Alt+M`); deselect: `Ctrl+-` or keypad `-`. Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
 
 ### Command line and terminal
 
@@ -77,7 +78,7 @@ folder opens in a new tab. You can also open a folder with OFM from other applic
 
 Select files and press `Ctrl+Shift+M`. The names open in your editor, one per line.
 Change them, save and close. OFM shows a preview before it renames.
-Keep the number and order of the lines. `Ctrl+Alt+Z` undoes the last batch.
+Keep the number and order of the lines. `Ctrl+Alt+Z` (or **Files > Undo last batch rename**) undoes the last batch.
 
 ### View and edit
 
@@ -122,6 +123,8 @@ Compare by name, size and time (default), by name, by name and size, or by conte
 
 Three themes ship: **Far Blue** (default), **Commander Light** and **Adwaita**
 (follows the GNOME light or dark setting). `Ctrl+Alt+T` switches to the next one and OFM remembers it.
+While GNOME's high contrast is on, Far Blue and Commander Light (and your own themes with fixed
+colours) are drawn like Adwaita; your choice is kept. GNOME's large text applies to all themes.
 
 ### Your own theme
 
@@ -296,10 +299,12 @@ Main window with the file panels (the normal state).
 
 | Key | Action | Command ID |
 |---|---|---|
+| Ctrl+- | Deselect by mask | `select.unmask` |
 | Ctrl+1 | Brief view | `panel.view_brief` |
 | Ctrl+2 | Full view | `panel.view_full` |
 | Ctrl+3 | Custom columns view | `panel.view_custom` |
 | Alt+= | Other panel to this directory | `panel.same_dir` |
+| Ctrl+= | Select by mask | `select.by_mask` |
 | Ctrl+A | Select all | `select.all` |
 | Ctrl+Shift+A | Deselect all | `select.none` |
 | Ctrl+C | Copy files to clipboard | `file.clipboard_copy` |
@@ -313,8 +318,6 @@ Main window with the file panels (the normal state).
 | Ctrl+Shift+I | Invert selection | `select.invert` |
 | Ctrl+L | Go to path... | `panel.goto_path` |
 | Ctrl+Shift+L | Lock/unlock tab | `tab.lock` |
-| Alt+M | Select by mask | `select.by_mask` |
-| Alt+Shift+M | Deselect by mask | `select.unmask` |
 | Ctrl+M | Restore previous selection | `select.restore` |
 | Ctrl+Shift+M | Batch rename in editor | `file.batch_rename` |
 | Ctrl+Alt+M | Edit user menu | `menu.edit` |
@@ -387,6 +390,7 @@ Main window with the file panels (the normal state).
 | Tab | Switch active panel | `panel.switch` |
 | Ctrl+Tab | Next tab | `tab.next` |
 | Ctrl+Shift+Tab | Previous tab | `tab.prev` |
+| Space | Toggle selection and move down | `select.toggle` |
 | Backspace | Go to parent directory | `panel.go_up` |
 | Del | Delete (to Trash) | `file.delete` |
 | Shift+Del | Delete permanently | `file.delete_permanent` |
@@ -407,6 +411,7 @@ While the command line under the panels contains text.
 | Enter | Execute command line | `cmdline.execute` |
 | Esc | Clear command line | `cmdline.clear` |
 | Tab | Complete path | `cmdline.complete` |
+| Space | Type a space in the command line | `cmdline.insert_space` |
 | Ctrl+Space | Complete path | `cmdline.complete` |
 
 #### viewer (far)
@@ -592,6 +597,7 @@ While the command line under the panels contains text.
 | Enter | Execute command line | `cmdline.execute` |
 | Esc | Clear command line | `cmdline.clear` |
 | Tab | Complete path | `cmdline.complete` |
+| Space | Type a space in the command line | `cmdline.insert_space` |
 | Ctrl+Space | Complete path | `cmdline.complete` |
 
 #### viewer (tc)
@@ -662,11 +668,13 @@ Main window with the file panels (the normal state).
 
 | Key | Action | Command ID |
 |---|---|---|
+| Ctrl+- | Deselect by mask | `select.unmask` |
 | Alt+. | Show/hide hidden files | `panel.toggle_hidden` |
 | Ctrl+1 | Brief view | `panel.view_brief` |
 | Ctrl+2 | Full view | `panel.view_full` |
 | Ctrl+3 | Custom columns view | `panel.view_custom` |
 | Alt+= | Other panel to this directory | `panel.same_dir` |
+| Ctrl+= | Select by mask | `select.by_mask` |
 | Ctrl+A | Select all | `select.all` |
 | Ctrl+Shift+A | Deselect all | `select.none` |
 | Ctrl+C | Copy files to clipboard | `file.clipboard_copy` |
@@ -681,8 +689,6 @@ Main window with the file panels (the normal state).
 | Ctrl+Shift+I | Invert selection | `select.invert` |
 | Ctrl+L | Go to path... | `panel.goto_path` |
 | Ctrl+Shift+L | Lock/unlock tab | `tab.lock` |
-| Alt+M | Select by mask | `select.by_mask` |
-| Alt+Shift+M | Deselect by mask | `select.unmask` |
 | Ctrl+M | Restore previous selection | `select.restore` |
 | Ctrl+Shift+M | Batch rename in editor | `file.batch_rename` |
 | Ctrl+Alt+M | Edit user menu | `menu.edit` |
@@ -779,6 +785,7 @@ While the command line under the panels contains text.
 | Enter | Execute command line | `cmdline.execute` |
 | Esc | Clear command line | `cmdline.clear` |
 | Tab | Complete path | `cmdline.complete` |
+| Space | Type a space in the command line | `cmdline.insert_space` |
 | Ctrl+Space | Complete path | `cmdline.complete` |
 
 #### viewer (mc)

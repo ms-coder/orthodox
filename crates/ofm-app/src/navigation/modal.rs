@@ -166,6 +166,9 @@ pub fn present_over(
     // stops key events at the dialog, so the main window's controller does not see them
     // (see `dispatch::install_key_controller`).
     dispatch::install_key_controller(dialog, ctx, WindowKind::Dialog);
+    // The dialog takes the key releases, so the F-key bar would keep showing the labels of the
+    // modifiers held when it was opened (Shift+F8).
+    crate::chrome::reset_fkey_modifiers(ctx);
     // Hook for the theme's dialog colours (`theme::css`).
     dialog.add_css_class("ofm-dialog");
     dialog.present(Some(parent));

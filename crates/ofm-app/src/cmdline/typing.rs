@@ -1,7 +1,8 @@
 //! The `command_line` typing mode's key claim (pure; unit-tested): mirrors
 //! `navigation::quicksearch::typed_char`, which owns the same decision for `quick_search` mode.
 //! A plain printable key that no command claimed focuses the command line and is typed there
-//! (ADR-0005). Space counts as printable here — the command line takes it.
+//! (ADR-0005). Space counts as printable here, but the presets bind it to `select.toggle` while
+//! the line is empty, so it is only typed here when the user unbinds it (or with Shift).
 
 use ofm_config::TypingMode;
 use ofm_core::KeyChord;
@@ -47,7 +48,7 @@ mod tests {
                 "{c}"
             );
         }
-        // Space belongs to the command line (unlike quick search).
+        // An unclaimed Space is typed (unlike quick search).
         assert_eq!(
             typed_char_cmdline(TypingMode::CommandLine, &chord("Space"), Some(' ')),
             Some(' ')

@@ -42,7 +42,7 @@ next to each line; report anything odd per "How to report" at the bottom.
 
 ## Selection (F10)
 
-- [ ] **F10** Ins toggles selection (and moves down), Shift+arrows select a range, Gray+ (or Alt+M) / Gray− (Alt+Shift+M) select/deselect by mask, Gray* (Ctrl+Shift+I) inverts, Ctrl+A / Ctrl+Shift+A select all / none, Ctrl+M restores the previous selection. Try masks `*.txt`, `*.{jpg,png}`, `!*.tmp`.
+- [ ] **F10** Ins or Space toggles selection (and moves down; Space types a space once the command line has text), Shift+arrows select a range, Gray+ (or Ctrl+=) / Gray− (Ctrl+-) select/deselect by mask (Total Commander keys: Alt+M / Alt+Shift+M), Gray* (Ctrl+Shift+I) inverts, Ctrl+A / Ctrl+Shift+A select all / none, Ctrl+M restores the previous selection. Try masks `*.txt`, `*.{jpg,png}`, `!*.tmp`.
 
 ## Command line & terminal (F11–F12)
 

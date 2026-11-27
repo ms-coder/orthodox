@@ -9,9 +9,12 @@ Several keys are comma separated. Key syntax: ADR-0005. Presets are generated fr
 
 Note: Ctrl+X is Cut (not command-history-next, as in Far); history-next is Ctrl+Shift+E.
 
-Non-numpad laptops (T8.12): besides the Gray chords, every preset binds `Alt+M` = select by mask,
-`Alt+Shift+M` = deselect by mask, `Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all,
-`Ctrl+Shift+A` = deselect all; `Space` also toggles selection in the tc and mc presets.
+Non-numpad laptops (T8.12): besides the Gray chords, every preset has a non-keypad chord
+for each selection command. Select / deselect by mask are `Ctrl+=` / `Ctrl+-` in far and mc
+(where `Alt+letter` starts a quick search) and `Alt+M` / `Alt+Shift+M` in tc. All presets:
+`Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all, `Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
+is empty and the panels are shown; once the line has text (or in the terminal view), `Space` belongs to it (the `[cmdline]` section wins, as for
+`Tab`).
 
 Preset notes (M9, F29): key sequences do not exist (ADR-0005), so mc's Ctrl+X chords map to the
 closest single chord (C-x q quick view → `Ctrl+Q`, C-x ! external panelize → `Ctrl+Alt+P`,
@@ -80,15 +83,15 @@ hidden files (mc: M-.).
 | `tab.next` | panels | Next tab | `Ctrl+Tab` | = | = |
 | `tab.prev` | panels | Previous tab | `Ctrl+Shift+Tab` | = | = |
 | `tab.lock` | panels | Lock/unlock tab | `Ctrl+Shift+L` | = | = |
-| `select.toggle` | panels | Toggle selection and move down | `Ins` | `Ins`, `Space` | `Ins`, `Ctrl+T`, `Space` |
+| `select.toggle` | panels | Toggle selection and move down | `Ins`, `Space` | = | `Ins`, `Ctrl+T`, `Space` |
 | `select.extend_up` | panels | Extend selection up | `Shift+Up` | = | = |
 | `select.extend_down` | panels | Extend selection down | `Shift+Down` | = | = |
 | `select.extend_page_up` | panels | Extend selection page up | `Shift+PgUp` | = | = |
 | `select.extend_page_down` | panels | Extend selection page down | `Shift+PgDn` | = | = |
 | `select.extend_home` | panels | Extend selection to first | `Shift+Home` | = | = |
 | `select.extend_end` | panels | Extend selection to last | `Shift+End` | = | = |
-| `select.by_mask` | panels | Select by mask | `Gray+`, `Alt+M` | = | = |
-| `select.unmask` | panels | Deselect by mask | `Gray-`, `Alt+Shift+M` | = | = |
+| `select.by_mask` | panels | Select by mask | `Gray+`, `Ctrl+=` | `Gray+`, `Alt+M` | `Gray+`, `Ctrl+=` |
+| `select.unmask` | panels | Deselect by mask | `Gray-`, `Ctrl+-` | `Gray-`, `Alt+Shift+M` | `Gray-`, `Ctrl+-` |
 | `select.invert` | panels | Invert selection | `Gray*`, `Ctrl+Shift+I` | = | = |
 | `select.all` | panels | Select all | `Ctrl+Gray+`, `Ctrl+A` | `Ctrl+A`, `Ctrl+Gray+` | = |
 | `select.none` | panels | Deselect all | `Ctrl+Gray-`, `Ctrl+Shift+A` | = | = |
@@ -127,6 +130,7 @@ hidden files (mc: M-.).
 | `cmdline.execute` | cmdline | Execute command line | `Enter` | = | = |
 | `cmdline.clear` | cmdline | Clear command line | `Esc` | = | = |
 | `cmdline.complete` | cmdline | Complete path | `Ctrl+Space`, `Tab` | = | = |
+| `cmdline.insert_space` | cmdline | Type a space in the command line | `Space` | = | = |
 | `viewer.close` | viewer | Close viewer | `Esc`, `F10` | = | = |
 | `viewer.toggle_hex` | viewer | Toggle hex mode | `F4` | = | = |
 | `viewer.encoding` | viewer | Choose encoding | `F8` | = | = |

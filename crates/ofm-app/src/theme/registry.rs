@@ -66,6 +66,7 @@ pub fn install_state(ctx: &Rc<AppContext>) {
     ctx.ext.insert(Rc::new(ThemeState::new(themes)));
     if gdk::Display::default().is_some() {
         let sm = adw::StyleManager::default();
+        ctx.theme.set_high_contrast(sm.is_high_contrast());
         ctx.theme
             .set_system_colors(SystemColors::from_style_manager(&sm));
     }
@@ -81,7 +82,7 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &gtk::Window) {
             if let Some(ctx) = weak.upgrade() {
                 let sm = adw::StyleManager::default();
                 let sys = SystemColors::from_style_manager(&sm).refined_from_widget(&win);
-                if ctx.theme.palette().system != sys {
+                if ctx.theme.system_colors() != sys {
                     ctx.theme.set_system_colors(sys);
                 }
             }
@@ -95,7 +96,13 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &gtk::Window) {
     }
     {
         let refresh = Rc::clone(&refresh);
-        sm.connect_high_contrast_notify(move |_| refresh());
+        let weak = Rc::downgrade(ctx);
+        sm.connect_high_contrast_notify(move |sm| {
+            if let Some(ctx) = weak.upgrade() {
+                ctx.theme.set_high_contrast(sm.is_high_contrast());
+            }
+            refresh();
+        });
     }
     watch_theme_files(ctx);
 }

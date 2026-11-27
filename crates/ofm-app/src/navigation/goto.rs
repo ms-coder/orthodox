@@ -35,6 +35,12 @@ pub fn install_commands(reg: &mut CommandRegistry) {
 /// `None` at the top (file system root, panelized list).
 pub fn parent_of(loc: &Location) -> Option<(Location, OsString)> {
     match loc {
+        // A path ending in `..` (`ofm link/..`): only the file system knows where it is, so
+        // its parent is one more `..` and the entry left behind has no known name.
+        Location::Local(p) if p.components().next_back() == Some(Component::ParentDir) => p
+            .components()
+            .any(|c| matches!(c, Component::Normal(_)))
+            .then(|| (Location::Local(p.join("..")), OsString::new())),
         Location::Local(p) => {
             let parent = p.parent()?;
             let name = p.file_name()?.to_owned();
@@ -297,6 +303,11 @@ mod tests {
             Some((local("/"), OsString::from("a")))
         );
         assert_eq!(parent_of(&local("/")), None);
+        assert_eq!(
+            parent_of(&local("/a/link/..")),
+            Some((local("/a/link/../.."), OsString::new()))
+        );
+        assert_eq!(parent_of(&local("/..")), None);
     }
 
     #[test]

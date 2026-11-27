@@ -333,7 +333,15 @@ impl FileList {
             layout
         };
         let digits = measure("0000000000");
-        let char_w = (digits.size().0 as f32 / pango::SCALE as f32 / 10.0).max(1.0);
+        let mut char_w = (digits.size().0 as f32 / pango::SCALE as f32 / 10.0).max(1.0);
+        let char_grid = self
+            .palette
+            .borrow()
+            .as_ref()
+            .is_some_and(|p| p.theme.retro.monospace_grid);
+        if char_grid {
+            char_w = char_w.round();
+        }
         let text_h = measure("Ag\u{25B2}").pixel_size().1 as f32;
         let row_h = (text_h + 2.0).ceil();
         let icons = self
@@ -353,6 +361,7 @@ impl FileList {
             char_w,
             text_h,
             icon_w: icons.advance(),
+            char_grid,
         };
         *self.icons.borrow_mut() = icons;
         self.metrics.set(Some(m));
