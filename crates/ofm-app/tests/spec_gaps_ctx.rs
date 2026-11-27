@@ -8,6 +8,7 @@ mod fileops_support;
 use std::path::PathBuf;
 
 use fileops_support::*;
+use gtk::prelude::*;
 use gtk::{gio, glib};
 use ofm_app::chrome::ChromeState;
 use ofm_app::navigation::mount::{self, Target};
@@ -30,6 +31,7 @@ fn spec_gap_behaviours() {
     mount_failure(&fx);
     fkey_labels_after_a_dialog(&fx);
     high_contrast(&fx);
+    large_text(&fx);
 
     let chrome = fx.ctx.ext.get::<ChromeState>().unwrap();
     let menubar = chrome.menubar.borrow().clone().unwrap();
@@ -144,4 +146,21 @@ fn high_contrast(fx: &Fixture) {
     theme.set_high_contrast(false);
     pump_for(200);
     assert_eq!(theme.palette().panel, far);
+}
+
+/// GNOME's large text (it raises `gtk-xft-dpi` while we run): the lists measure again and
+/// show fewer, taller rows in every theme.
+fn large_text(fx: &Fixture) {
+    let settings = gtk::Settings::default().unwrap();
+    let before = settings.gtk_xft_dpi();
+    for _ in 0..3 {
+        pump_for(300);
+        let rows = fx.win.left.list.window().1;
+        settings.set_gtk_xft_dpi(144 * 1024);
+        pump_until("taller rows", || fx.win.left.list.window().1 < rows);
+        fx.shot(&format!("large-text-{}", fx.ctx.theme.theme().id));
+        settings.set_gtk_xft_dpi(before);
+        pump_until("normal rows", || fx.win.left.list.window().1 == rows);
+        fx.run(cmd::APP_THEME_NEXT);
+    }
 }
