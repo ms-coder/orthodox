@@ -85,9 +85,9 @@ typing = "command_line"   # command_line | quick_search
 "Shift+Home" = "select.extend_home"
 "Shift+End" = "select.extend_end"
 "Gray+" = "select.by_mask"
-"Alt+M" = "select.by_mask"
+"Ctrl+=" = "select.by_mask" # not Alt+letter: that is quick search
 "Gray-" = "select.unmask"
-"Alt+Shift+M" = "select.unmask"
+"Ctrl+-" = "select.unmask"
 "Gray*" = "select.invert"
 "Ctrl+Shift+I" = "select.invert"
 "Ctrl+Gray+" = "select.all"

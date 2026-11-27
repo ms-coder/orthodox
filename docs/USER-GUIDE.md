@@ -19,9 +19,10 @@ Contents: [Concepts](#concepts) | [Everyday tasks](#everyday-tasks) | [Themes](#
 ### Cursor and selection
 
 - The **cursor** is the highlighted row.
-- The **selection** is the set of marked files. `Ins` marks a file and moves down.
+- The **selection** is the set of marked files. `Ins` or `Space` marks a file and moves down
+  (`Space` types a space instead once the command line has text).
 - A command works on the selection. Without a selection it works on the cursor file.
-- Select by mask: `Alt+M` or keypad `+`. Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
+- Select by mask: `Ctrl+=` or keypad `+` (Total Commander keys: `Alt+M`); deselect: `Ctrl+-` or keypad `-`. Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
 
 ### Command line and terminal
 

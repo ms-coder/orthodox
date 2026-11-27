@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use ofm_config::{Config, Keymap, Theme};
-use ofm_core::cmd;
+use ofm_core::{Mods, cmd};
 
 use crate::context::AppContext;
 use crate::dispatch::CommandRegistry;
@@ -79,6 +79,17 @@ pub fn install_state(ctx: &Rc<AppContext>) {
     ctx.ext.insert(Rc::new(ChromeState::default()));
     notice::install_state(ctx);
     contextmenu::install_state(ctx);
+}
+
+/// Show the unmodified F-key labels again: for when the window stops seeing key releases.
+pub fn reset_fkey_modifiers(ctx: &AppContext) {
+    let bar = ctx
+        .ext
+        .get::<ChromeState>()
+        .and_then(|s| s.fkeybar.borrow().clone());
+    if let Some(bar) = bar {
+        bar.set_mods(Mods::default());
+    }
 }
 
 /// Build F-key bar / menu bar into the window slots.

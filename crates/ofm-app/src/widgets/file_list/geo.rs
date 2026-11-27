@@ -24,6 +24,9 @@ pub struct Metrics {
     pub text_h: f32,
     /// Width of the icon column inside a name cell (0 when the theme draws no icons).
     pub icon_w: f32,
+    /// Columns start and end on whole characters (theme `retro.monospace_grid`; `char_w` is
+    /// then a whole number of pixels).
+    pub char_grid: bool,
 }
 
 impl Default for Metrics {
@@ -33,6 +36,7 @@ impl Default for Metrics {
             char_w: 8.0,
             text_h: 16.0,
             icon_w: 0.0,
+            char_grid: false,
         }
     }
 }
@@ -132,6 +136,21 @@ impl Geo {
             w: content.w,
             h: (content.h - header_h).max(0.0),
         };
+        // On the character grid the columns share a whole number of characters; the remainder
+        // (less than one character) stays empty on the right.
+        let snap = |w: f32| {
+            if m.char_grid {
+                (w / m.char_w).floor() * m.char_w
+            } else {
+                w
+            }
+        };
+        // Padding that makes every fixed column a whole number of characters, never below `PAD`.
+        let pad = if m.char_grid {
+            (2.0 * PAD / m.char_w).ceil() * m.char_w / 2.0
+        } else {
+            PAD
+        };
         let (cols, slots) = match mode {
             ViewMode::Brief => (
                 Grid::brief_columns(content.w, BRIEF_MIN_CHARS * m.char_w + m.icon_w),
@@ -140,9 +159,9 @@ impl Geo {
             ViewMode::Full | ViewMode::Custom => (
                 1,
                 column_slots(
-                    content.w,
+                    snap(content.w),
                     m.char_w,
-                    PAD,
+                    pad,
                     columns,
                     MIN_NAME_CHARS * m.char_w + m.icon_w,
                 ),
@@ -158,7 +177,7 @@ impl Geo {
             body,
             row_h: m.row_h,
             grid,
-            cell_w: content.w / cols as f32,
+            cell_w: snap(content.w / cols as f32),
             slots,
         }
     }
@@ -206,7 +225,27 @@ mod tests {
         char_w: 10.0,
         text_h: 16.0,
         icon_w: 0.0,
+        char_grid: false,
     };
+
+    #[test]
+    fn the_character_grid_snaps_columns_to_whole_characters() {
+        let grid = Metrics {
+            char_grid: true,
+            ..M
+        };
+        let cols = [Column::Name, Column::Size, Column::Mtime];
+        let g = Geo::compute(807.0, 220.0, &grid, ViewMode::Full, &cols, Frames::None);
+        for s in &g.slots {
+            assert_eq!((s.x % 10.0, s.w % 10.0), (0.0, 0.0), "{s:?}");
+        }
+        let b = Geo::compute(807.0, 220.0, &grid, ViewMode::Brief, &[], Frames::None);
+        assert_eq!(b.cell_w % 10.0, 0.0, "{}", b.cell_w);
+        assert!(b.cell_w * b.grid.cols as f32 <= b.content.w);
+        // Without it the whole width is used.
+        let free = Geo::compute(807.0, 220.0, &M, ViewMode::Brief, &[], Frames::None);
+        assert!((free.cell_w * free.grid.cols as f32 - 807.0).abs() < 0.01);
+    }
 
     #[test]
     fn brief_grid_and_hit() {

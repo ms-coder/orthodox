@@ -9,9 +9,10 @@ Several keys are comma separated. Key syntax: ADR-0005. Presets are generated fr
 
 Note: Ctrl+X is Cut (not command-history-next, as in Far); history-next is Ctrl+Shift+E.
 
-Non-numpad laptops (T8.12): besides the Gray chords, every preset binds `Alt+M` = select by mask,
-`Alt+Shift+M` = deselect by mask, `Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all,
-`Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
+Non-numpad laptops (T8.12): besides the Gray chords, every preset has a non-keypad chord
+for each selection command. Select / deselect by mask are `Ctrl+=` / `Ctrl+-` in far and mc
+(where `Alt+letter` starts a quick search) and `Alt+M` / `Alt+Shift+M` in tc. All presets:
+`Ctrl+Shift+I` = invert selection, `Ctrl+A` = select all, `Ctrl+Shift+A` = deselect all. `Space` toggles selection in every preset while the command line
 is empty; once the line has text, `Space` belongs to it (the `[cmdline]` section wins, as for
 `Tab`).
 
@@ -89,8 +90,8 @@ hidden files (mc: M-.).
 | `select.extend_page_down` | panels | Extend selection page down | `Shift+PgDn` | = | = |
 | `select.extend_home` | panels | Extend selection to first | `Shift+Home` | = | = |
 | `select.extend_end` | panels | Extend selection to last | `Shift+End` | = | = |
-| `select.by_mask` | panels | Select by mask | `Gray+`, `Alt+M` | = | = |
-| `select.unmask` | panels | Deselect by mask | `Gray-`, `Alt+Shift+M` | = | = |
+| `select.by_mask` | panels | Select by mask | `Gray+`, `Ctrl+=` | `Gray+`, `Alt+M` | `Gray+`, `Ctrl+=` |
+| `select.unmask` | panels | Deselect by mask | `Gray-`, `Ctrl+-` | `Gray-`, `Alt+Shift+M` | `Gray-`, `Ctrl+-` |
 | `select.invert` | panels | Invert selection | `Gray*`, `Ctrl+Shift+I` | = | = |
 | `select.all` | panels | Select all | `Ctrl+Gray+`, `Ctrl+A` | `Ctrl+A`, `Ctrl+Gray+` | = |
 | `select.none` | panels | Deselect all | `Ctrl+Gray-`, `Ctrl+Shift+A` | = | = |

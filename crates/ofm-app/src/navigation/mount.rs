@@ -156,9 +156,5 @@ pub fn report_mount_error(ctx: &Rc<AppContext>, name: &str, error: &gtk::glib::E
 }
 
 fn show_failure(ctx: &Rc<AppContext>, name: &str, reason: &str) {
-    crate::jobs::ui::message(
-        ctx,
-        tr("Mounting failed"),
-        &format!("{name}\n\n{reason}"),
-    );
+    crate::jobs::ui::message(ctx, tr("Mounting failed"), &format!("{name}\n\n{reason}"));
 }
