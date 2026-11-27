@@ -80,10 +80,14 @@ const MASK_DICT: &[&[u8]] = &[
 
 #[test]
 fn fuzz_mask() {
-    let long = "{".repeat(30_000) + "a" + &"}".repeat(30_000);
-    let many = "{a,b}".repeat(2_000);
-    let wide = format!("{{{}}}", "x,".repeat(10_000) + "y");
-    let segments = "*.a;".repeat(5_000);
+    // The brace cases are decided by the expansion budget (64) within their first few hundred
+    // bytes; the quick run takes a hundredth of the sizes so that a debug build stays fast.
+    let shrink = if std::env::var_os("OFM_FUZZ_SECS").is_some() { 1 } else { 100 };
+    let n = |count: usize| count / shrink;
+    let long = "{".repeat(n(30_000)) + "a" + &"}".repeat(n(30_000));
+    let many = "{a,b}".repeat(n(2_000));
+    let wide = format!("{{{}}}", "x,".repeat(n(10_000)) + "y");
+    let segments = "*.a;".repeat(n(5_000));
     let valid: &[&[u8]] = &[
         b"*.txt;*.md;!a*",
         b"*.{jpg,png,{gif,bmp}}\0photo.jpg",

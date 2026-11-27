@@ -49,16 +49,141 @@ pub struct Mask {
     source: String,
     case_insensitive: bool,
     /// Expanded include patterns (empty = match everything).
-    includes: Vec<Vec<u8>>,
+    includes: Vec<Pattern>,
     /// Expanded exclude patterns.
-    excludes: Vec<Vec<u8>>,
+    excludes: Vec<Pattern>,
+}
+
+/// One expanded pattern as [`glob_match`] consumes it: the pattern bytes and, for every `[...]`
+/// class, the set of bytes it matches. The set is built once, when the mask is parsed. Scanning
+/// the class text for every character of the name instead made one match cost
+/// O(name length × class length): a 290 KB class took 1.7 s per 255-byte name in a debug build
+/// (T9.3), i.e. minutes over a large directory.
+#[derive(Debug, Clone)]
+struct Pattern {
+    pat: Vec<u8>,
+    /// One per class, ascending by `start`.
+    classes: Vec<Class>,
+}
+
+impl Pattern {
+    /// The class whose `[` is at `pat[start]`.
+    fn class_at(&self, start: usize) -> Option<&Class> {
+        self.classes
+            .binary_search_by_key(&start, |c| c.start)
+            .ok()
+            .map(|i| &self.classes[i])
+    }
+}
+
+/// A `[...]` class of a compiled pattern.
+#[derive(Debug, Clone)]
+struct Class {
+    /// Index of the `[` in the pattern.
+    start: usize,
+    /// One past the `]`.
+    end: usize,
+    /// Bit `b` is set when the byte value `b` is a member.
+    members: [u8; 32],
+}
+
+impl Class {
+    fn matches(&self, byte: u8) -> bool {
+        self.members[usize::from(byte >> 3)] & (1 << (byte & 7)) != 0
+    }
+}
+
+/// Compile one expanded pattern: every terminated class gets its member set ([`class_table`]).
+fn compile(pat: &[u8], ci: bool) -> Pattern {
+    let mut classes = Vec::new();
+    let mut i = 0;
+    while i < pat.len() {
+        // `Mask::parse` rejects unterminated classes before compiling.
+        if pat[i] == b'['
+            && let Some(end) = class_end(pat, i)
+        {
+            classes.push(Class {
+                start: i,
+                end,
+                members: class_table(&pat[i..end], ci),
+            });
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    Pattern {
+        pat: pat.to_vec(),
+        classes,
+    }
+}
+
+/// The bytes matched by the terminated class `class` (`[` first, `]` last): the class member
+/// rules as a bit set, built once per class. The tests check it against the scan that matched
+/// classes before (`class_match`).
+fn class_table(class: &[u8], ci: bool) -> [u8; 32] {
+    let mut set = [0u8; 32];
+    let close = class.len() - 1; // index of the closing `]`
+    let mut i = 1;
+    let negate = matches!(class.get(i), Some(b'!') | Some(b'^'));
+    if negate {
+        i += 1;
+    }
+    // A `]` right after `[` (or `[!`) is a literal member, not the class end.
+    if class.get(i) == Some(&b']') {
+        add_member(&mut set, b']', ci);
+        i += 1;
+    }
+    while i < close {
+        let lo = class[i];
+        if class.get(i + 1) == Some(&b'-') && i + 2 < close {
+            add_range(&mut set, lo, class[i + 2], ci);
+            i += 3;
+        } else {
+            add_member(&mut set, lo, ci);
+            i += 1;
+        }
+    }
+    if negate {
+        for byte in &mut set {
+            *byte = !*byte;
+        }
+    }
+    set
+}
+
+fn set_bit(set: &mut [u8; 32], byte: u8) {
+    set[usize::from(byte >> 3)] |= 1 << (byte & 7);
+}
+
+/// Add the byte equal to `member` under the mask's case folding.
+fn add_member(set: &mut [u8; 32], member: u8, ci: bool) {
+    set_bit(set, member);
+    if ci && member.is_ascii_alphabetic() {
+        set_bit(set, member ^ 0x20);
+    }
+}
+
+/// Add every byte that falls into `lo..=hi` under the mask's case folding.
+fn add_range(set: &mut [u8; 32], lo: u8, hi: u8, ci: bool) {
+    for byte in lo..=hi {
+        set_bit(set, byte);
+    }
+    // Case-insensitively the range also covers the letters whose other case falls into it.
+    if ci {
+        for byte in (b'a'..=b'z').chain(b'A'..=b'Z') {
+            if in_range(byte, lo, hi, ci) {
+                set_bit(set, byte);
+            }
+        }
+    }
 }
 
 impl Mask {
     /// Compile a mask expression.
     pub fn parse(mask: &str, opts: MaskOpts) -> Result<Mask, MaskError> {
-        let mut includes: Vec<Vec<u8>> = Vec::new();
-        let mut excludes: Vec<Vec<u8>> = Vec::new();
+        let mut includes: Vec<Pattern> = Vec::new();
+        let mut excludes: Vec<Pattern> = Vec::new();
         for segment in mask.split(';') {
             let segment = segment.trim_ascii();
             if segment.is_empty() {
@@ -77,6 +202,7 @@ impl Mask {
                 .map_err(|reason| invalid(mask, reason))?;
             for pat in expanded {
                 validate_classes(&pat).map_err(|reason| invalid(mask, reason))?;
+                let pat = compile(&pat, opts.case_insensitive);
                 if exclude {
                     excludes.push(pat);
                 } else {
@@ -229,8 +355,12 @@ fn class_end(pat: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-/// Does the byte at `text[t]` match the class starting at `pat[p]` (`p` points at `[`)?
+/// Does the byte `byte` match the class starting at `pat[p]` (`p` points at `[`)?
 /// Returns `(index_after_class, matched)`, or `None` if the class is unterminated.
+///
+/// The scan that matched classes before they were precomputed ([`class_table`]). Matching no
+/// longer uses it; the tests keep it as the reference for class semantics.
+#[cfg(test)]
 fn class_match(pat: &[u8], p: usize, byte: u8, ci: bool) -> Option<(usize, bool)> {
     let end = class_end(pat, p)?;
     let close = end - 1; // index of the closing `]`
@@ -293,8 +423,10 @@ fn char_len(text: &[u8], t: usize) -> usize {
 }
 
 /// Wildcard match with `*` (any run), `?` (one character) and `[...]` classes.
-/// Iterative with single-star backtracking (the classic O(n·m) algorithm).
-fn glob_match(pat: &[u8], text: &[u8], ci: bool) -> bool {
+/// Iterative with single-star backtracking (the classic O(n·m) algorithm); each step is O(1) or
+/// O(log classes), so a match never depends on the length of a class.
+fn glob_match(pattern: &Pattern, text: &[u8], ci: bool) -> bool {
+    let pat = pattern.pat.as_slice();
     let mut p = 0usize;
     let mut t = 0usize;
     let mut star: Option<usize> = None; // position of the last '*' in `pat`
@@ -313,16 +445,16 @@ fn glob_match(pat: &[u8], text: &[u8], ci: bool) -> bool {
                     t += char_len(text, t);
                     continue;
                 }
-                b'[' => match class_match(pat, p, text[t], ci) {
-                    Some((end, member)) => {
-                        if member {
-                            p = end;
+                b'[' => match pattern.class_at(p) {
+                    Some(class) => {
+                        if class.matches(text[t]) {
+                            p = class.end;
                             t += char_len(text, t);
                             continue;
                         }
                     }
                     None => {
-                        // Unterminated class: '[' as a literal byte.
+                        // Unterminated class (cannot happen after `Mask::parse`): '[' as a literal.
                         if byte_eq(pat[p], text[t], ci) {
                             p += 1;
                             t += 1;
@@ -526,6 +658,181 @@ mod tests {
         assert!(m("*.txt").is_match(raw));
         assert!(m("caf?*").is_match(raw));
         assert!(!m("café*").is_match(raw));
+    }
+
+    #[test]
+    fn mask_classes_match_in_constant_time_per_character() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::time::{Duration, Instant};
+        // Too large for a mutation of the `fuzz_mask` seeds to reach: with the class text
+        // rescanned for every character, this took O(name x class) = 400 million steps, seconds
+        // per name in a debug build (minutes over a large directory in a release build).
+        let mask = m(&format!("*[{}]b", "a".repeat(100_000)));
+        let name = OsStr::from_bytes(&[b'a'; 4_000]);
+        let start = Instant::now();
+        assert!(!mask.is_match(name));
+        assert!(
+            mask.is_match(OsStr::from_bytes(b"ab")) && mask.is_match(OsStr::from_bytes(b"a\xffab")),
+            "the class still matches its member"
+        );
+        assert!(
+            !mask.is_match(OsStr::from_bytes(b"a\xffb")),
+            "the class must match its member only"
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "matching depends on the class length: {:?}",
+            start.elapsed()
+        );
+    }
+
+    /// The matcher as it was before classes were precomputed: it scans the class text for every
+    /// character. Reference for `compiled_patterns_match_like_the_scanning_matcher`.
+    fn naive_glob_match(pat: &[u8], text: &[u8], ci: bool) -> bool {
+        let mut p = 0usize;
+        let mut t = 0usize;
+        let mut star: Option<usize> = None;
+        let mut star_t = 0usize;
+        while t < text.len() {
+            if p < pat.len() {
+                match pat[p] {
+                    b'*' => {
+                        star = Some(p);
+                        star_t = t;
+                        p += 1;
+                        continue;
+                    }
+                    b'?' => {
+                        p += 1;
+                        t += char_len(text, t);
+                        continue;
+                    }
+                    b'[' => match class_match(pat, p, text[t], ci) {
+                        Some((end, member)) => {
+                            if member {
+                                p = end;
+                                t += char_len(text, t);
+                                continue;
+                            }
+                        }
+                        None => {
+                            if byte_eq(pat[p], text[t], ci) {
+                                p += 1;
+                                t += 1;
+                                continue;
+                            }
+                        }
+                    },
+                    c => {
+                        if byte_eq(c, text[t], ci) {
+                            p += 1;
+                            t += 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if let Some(s) = star {
+                p = s + 1;
+                star_t += char_len(text, star_t);
+                t = star_t;
+            } else {
+                return false;
+            }
+        }
+        while p < pat.len() && pat[p] == b'*' {
+            p += 1;
+        }
+        p == pat.len()
+    }
+
+    #[test]
+    fn class_tables_match_the_byte_scanner() {
+        let classes: &[&[u8]] = &[
+            b"[a]",
+            b"[abc]",
+            b"[a-z]",
+            b"[z-a]",
+            b"[A-Za-z0-9_]",
+            b"[!a-c]",
+            b"[^]]",
+            b"[]]",
+            b"[a-]",
+            b"[-a]",
+            b"[--/]",
+            b"[!]]",
+            b"[[a]]",
+            b"[\xff-\xfe]",
+            b"[a-zA-Z]",
+            b"[!a-zA-Z]",
+            b"[^a-z0-9]",
+            b"[]a]",
+            b"[!]]a]",
+            b"[-]",
+            b"[!--]",
+            b"[@-~]",
+        ];
+        for text in classes {
+            assert_eq!(
+                class_end(text, 0),
+                Some(text.len()),
+                "{text:?} must be a terminated class"
+            );
+            for ci in [false, true] {
+                let class = Class {
+                    start: 0,
+                    end: text.len(),
+                    members: class_table(text, ci),
+                };
+                for byte in u8::MIN..=u8::MAX {
+                    let scanned = class_match(text, 0, byte, ci).is_some_and(|(_, m)| m);
+                    assert_eq!(
+                        class.matches(byte),
+                        scanned,
+                        "{text:?}, byte {byte:#04x}, case-insensitive {ci}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compiled_patterns_match_like_the_scanning_matcher() {
+        // Deterministic generator (splitmix64), so a failure is reproducible from `seed`.
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = self.0;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            }
+        }
+        let pieces: &[&[u8]] = &[
+            b"*", b"?", b"**", b"a", b"b", b"A", b"z", b"[", b"]", b"-", b"\xff", b"a*", b"?*",
+            b"[abc]", b"[a-z]", b"[!a-c]", b"[^]]", b"[]]", b"[z-a]", b"[a-]", b"[-a]", b"[",
+            b"[ab", b"[A-Z0-9]", b"[\xff-z]", b"[[", b"[]", b"[*]", b"[?*]",
+        ];
+        let alphabet: &[&[u8]] = &[b"a", b"b", b"c", b"A", b"Z", b"]", b"[", b"-", b"\xff", b"a", b""];
+        for seed in 0..3_000u64 {
+            let mut rng = Rng(seed);
+            let mut pat = Vec::new();
+            let mut name = Vec::new();
+            for _ in 0..rng.next() % 9 {
+                pat.extend_from_slice(pieces[(rng.next() % pieces.len() as u64) as usize]);
+            }
+            for _ in 0..rng.next() % 7 {
+                name.extend_from_slice(alphabet[(rng.next() % alphabet.len() as u64) as usize]);
+            }
+            for ci in [false, true] {
+                assert_eq!(
+                    glob_match(&compile(&pat, ci), &name, ci),
+                    naive_glob_match(&pat, &name, ci),
+                    "pattern {pat:?}, name {name:?}, case-insensitive {ci} (seed {seed})"
+                );
+            }
+        }
     }
 
     #[test]
