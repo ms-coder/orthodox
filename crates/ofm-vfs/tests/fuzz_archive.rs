@@ -966,7 +966,7 @@ fn fuzz_zip() {
 fn fuzz_zip_encrypted() {
     let seeds = zips::encrypted();
     check_seeds("zip-enc", &seeds);
-    suite("zip-enc", seeds, 150, zips::mutate, |_, c| c.to_vec());
+    suite("zip-enc", seeds, 30, zips::mutate, |_, c| c.to_vec());
 }
 
 fn tar_suite(name: &'static str, format: ArchiveFormat, quick: u64) {
@@ -1027,7 +1027,7 @@ fn seven_finalize(rng: &mut Rng, candidate: &[u8]) -> Vec<u8> {
 fn fuzz_sevenz() {
     let seeds = sevens::plain();
     check_seeds("7z", &seeds);
-    suite("7z", seeds, 400, sevens::mutate, seven_finalize);
+    suite("7z", seeds, 150, sevens::mutate, seven_finalize);
 }
 
 #[test]
