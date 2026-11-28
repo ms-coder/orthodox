@@ -21,6 +21,7 @@ pub mod mask;
 pub mod menu_expand;
 pub mod panel;
 pub mod panelize;
+pub mod paths;
 pub mod responder;
 
 pub use cancel::CancelToken;

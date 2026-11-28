@@ -6,6 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use ofm_core::paths::tidy;
 use ofm_core::{Entry, EntryKind, Location};
 
 use crate::context::AppContext;
@@ -131,8 +132,9 @@ pub fn describe_names<'a>(names: impl ExactSizeIterator<Item = &'a OsStr>) -> St
 }
 
 /// Resolve user text typed into a path field: `~` and `~/x` expand to the home directory,
-/// relative paths are taken relative to `base`, `.`/`..` are resolved lexically (no file system
-/// access). Returns `None` for empty text.
+/// relative paths are taken relative to `base`. `.` and redundant slashes go; `..` STAYS, for the
+/// file system to resolve (`link/..` is not the folder holding `link`; no file system access
+/// here). Returns `None` for empty text.
 pub fn resolve_path(text: &str, base: &Path, home: &Path) -> Option<PathBuf> {
     let text = text.trim();
     if text.is_empty() || text.contains('\0') {
@@ -147,11 +149,12 @@ pub fn resolve_path(text: &str, base: &Path, home: &Path) -> Option<PathBuf> {
     } else {
         base.join(text)
     };
-    Some(normalize(&joined))
+    Some(tidy(&joined))
 }
 
 /// Like [`resolve_path`] for a field whose initial text was the lossy rendering of `origin`
-/// (invariant 4: paths are bytes). When `origin` is not valid UTF-8 and the text still starts with
+/// (invariant 4: paths are bytes). An unchanged text means `origin` itself, whatever its bytes
+/// (non-UTF-8, trailing blanks). When `origin` is not valid UTF-8 and the text still starts with
 /// that rendering (unchanged, or only extended below it with `/more`), the ORIGINAL bytes are
 /// used for that part instead of the text with U+FFFD in it. Text the user changed elsewhere is
 /// taken as typed (UTF-8).
@@ -161,45 +164,27 @@ pub fn resolve_path_with_origin(
     base: &Path,
     home: &Path,
 ) -> Option<PathBuf> {
-    if let Some(origin) = origin
-        && origin.to_str().is_none()
-    {
-        let lossy = origin.to_string_lossy();
-        let trimmed = text.trim();
-        if !trimmed.contains('\0') {
-            if trimmed == lossy {
-                return Some(normalize(origin));
-            }
-            if let Some(rest) = trimmed
-                .strip_prefix(lossy.as_ref())
-                .and_then(|r| r.strip_prefix('/'))
-            {
-                return Some(normalize(&origin.join(rest)));
+    if let Some(origin) = origin {
+        if !origin.as_os_str().is_empty() && text == origin.to_string_lossy() {
+            return Some(tidy(origin));
+        }
+        if origin.to_str().is_none() {
+            let lossy = origin.to_string_lossy();
+            let trimmed = text.trim();
+            if !trimmed.contains('\0') {
+                if trimmed == lossy {
+                    return Some(tidy(origin));
+                }
+                if let Some(rest) = trimmed
+                    .strip_prefix(lossy.as_ref())
+                    .and_then(|r| r.strip_prefix('/'))
+                {
+                    return Some(tidy(&origin.join(rest)));
+                }
             }
         }
     }
     resolve_path(text, base, home)
-}
-
-/// Lexical `.`/`..` removal (never touches the file system, so symlinks are not resolved).
-pub fn normalize(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push("..");
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    if out.as_os_str().is_empty() {
-        out.push(".");
-    }
-    out
 }
 
 /// Which name in a panel showing `panel_dir` should receive the cursor after a job created
@@ -231,9 +216,10 @@ mod tests {
             resolve_path("~", base, home),
             Some(PathBuf::from("/home/me"))
         );
+        // `..` is never collapsed: only the file system knows where it leads.
         assert_eq!(
-            resolve_path("../a/./b", base, home),
-            Some(PathBuf::from("/work/a/b"))
+            resolve_path("../a/./b", base, home).map(PathBuf::into_os_string),
+            Some(OsString::from("/work/proj/../a/b"))
         );
         assert_eq!(
             resolve_path("/tmp/x/", base, home),
@@ -271,6 +257,18 @@ mod tests {
             resolve_path_with_origin("  ", Some(&origin), base, home),
             None
         );
+    }
+
+    #[test]
+    fn unchanged_text_is_the_origin_itself() {
+        let (base, home) = (Path::new("/w"), Path::new("/h"));
+        for origin in ["/data/trailing blank ", "/work/link/.."] {
+            let got = resolve_path_with_origin(origin, Some(Path::new(origin)), base, home);
+            assert_eq!(
+                got.map(PathBuf::into_os_string),
+                Some(OsString::from(origin))
+            );
+        }
     }
 
     #[test]

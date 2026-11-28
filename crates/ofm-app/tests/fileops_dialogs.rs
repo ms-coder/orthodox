@@ -6,8 +6,6 @@
 
 mod fileops_support;
 
-use std::path::PathBuf;
-
 use fileops_support::*;
 use gtk::prelude::*;
 use ofm_app::dispatch::CommandRegistry;
@@ -340,12 +338,9 @@ fn dialogs_scenario() {
     fx.run(cmd::DIALOG_OK);
     match spec_of(&cap, 10).0 {
         JobSpec::Link { target, link, kind } => {
-            assert_eq!(kind, LinkKind::Symbolic);
+            assert_eq!(kind, LinkKind::SymbolicRelative);
             assert_eq!(link, rp.join("a.txt"));
-            let up = PathBuf::from("..")
-                .join(lp.file_name().unwrap())
-                .join("a.txt");
-            assert_eq!(target, up, "relative to the link's directory");
+            assert_eq!(target, lp.join("a.txt"), "the engine makes it relative");
         }
         other => panic!("{other:?}"),
     }

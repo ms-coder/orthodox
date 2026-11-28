@@ -24,6 +24,7 @@ use super::transfer;
 use crate::context::AppContext;
 use crate::i18n::tr;
 use crate::jobs::ui;
+use crate::navigation::goto;
 use crate::theme::Palette;
 use crate::widgets::file_list::{FileList, RowRect};
 use crate::window::PanelView;
@@ -36,7 +37,10 @@ pub fn dest_for_row(here: &Location, entry: &Entry) -> Option<PathBuf> {
     }
     match (here, &entry.real_path) {
         (Location::List { .. }, Some(real)) => Some(real.clone()),
-        (Location::Local(dir), _) if entry.name == ".." => dir.parent().map(PathBuf::from),
+        // The same parent that opening the row goes to (never `parent()` of `link/..`).
+        (Location::Local(_), _) if entry.name == ".." => {
+            goto::parent_of(here).and_then(|(up, _)| up.local_path().map(PathBuf::from))
+        }
         (Location::Local(dir), _) => Some(dir.join(&entry.name)),
         _ => None,
     }

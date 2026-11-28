@@ -14,6 +14,10 @@
 //! the result is dropped if the load generation changed meanwhile; `Rescan` triggers a `reload`;
 //! `DirGone` navigates to the nearest existing ancestor. Use [`PanelController::focus_name`] /
 //! [`PanelController::reload_and_focus`] after an operation to put the cursor on a new item.
+//!
+//! **`..` in a requested directory** (`ofm link/..`, a typed path, a restored session) is resolved
+//! by the file system on the pool BEFORE it becomes the tab's location (`load`): the tab then
+//! shows, and every command works on, the real directory. It is never removed textually.
 
 use crate::i18n::tr;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -25,6 +29,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use ofm_core::panel::{CursorMove, ModelChange, PanelModel};
+use ofm_core::paths::{has_dotdot, resolve_dotdot};
 use ofm_core::{CancelToken, Entry, Location};
 use ofm_vfs::watch::{WatchEvent, WatchHandle, watch_dir};
 use ofm_vfs::{ListEvent, VfsError};
@@ -150,7 +155,10 @@ impl PanelController {
     /// New tab at `loc`. Nothing is listed until [`load`](Self::load) / [`reload`](Self::reload).
     pub fn new(services: Services, loc: Location) -> Rc<Self> {
         let mut history = NavHistory::new();
-        history.visit(loc.clone());
+        // A `..` directory is recorded once `load` knows where it is.
+        if !loc.local_path().is_some_and(has_dotdot) {
+            history.visit(loc.clone());
+        }
         Rc::new(PanelController {
             services,
             model: RefCell::new(PanelModel::new()),
@@ -303,7 +311,51 @@ impl PanelController {
 
     /// Navigate to `loc` and list it. Cancels a running listing, bumps the generation, resets the
     /// model and streams the new entries in. Never blocks.
+    ///
+    /// A local `loc` with `..` is resolved on the pool first: until then the tab keeps its old
+    /// location and list (state `Loading`).
     pub fn load(self: &Rc<Self>, loc: Location, opts: LoadOpts) {
+        match loc {
+            Location::Local(path) if has_dotdot(&path) => self.resolve_and_load(path, opts),
+            loc => self.load_as_is(loc, opts),
+        }
+    }
+
+    fn resolve_and_load(self: &Rc<Self>, path: PathBuf, opts: LoadOpts) {
+        self.cancel.borrow().cancel();
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        self.set_state(LoadState::Loading);
+        let rx = wiring::run_on_pool(&self.services.pool, move |tx| {
+            let _ = tx.send_blocking(resolve_dotdot(&path));
+        });
+        let weak = Rc::downgrade(self);
+        let weak_closed = weak.clone();
+        let mut opts = Some(opts);
+        wiring::attach(
+            rx,
+            move |real| {
+                if let Some(this) = weak.upgrade()
+                    && this.generation.get() == generation
+                    && let Some(opts) = opts.take()
+                {
+                    // An unresolvable path is listed as it is, which reports the error.
+                    this.load_as_is(Location::Local(real), opts);
+                }
+                ControlFlow::Break(())
+            },
+            move || {
+                if let Some(this) = weak_closed.upgrade()
+                    && this.generation.get() == generation
+                    && this.state() == LoadState::Loading
+                {
+                    this.set_state(LoadState::Failed(tr("listing aborted").to_owned()));
+                }
+            },
+        );
+    }
+
+    fn load_as_is(self: &Rc<Self>, loc: Location, opts: LoadOpts) {
         self.cancel.borrow().cancel();
         let token = CancelToken::new();
         *self.cancel.borrow_mut() = token.clone();

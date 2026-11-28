@@ -1,5 +1,5 @@
 //! Create links (T3.2 owns this file; F18). Symbolic: `fs.symlink(target, link)` with `target`
-//! stored verbatim; hard: `fs.hard_link(target, link)` (refuse directories with a clear error).
+//! stored verbatim (`SymbolicRelative`: relative to the link's real folder); hard: `fs.hard_link(target, link)` (refuse directories with a clear error).
 //! An existing `link` is an error (never replaced silently); `ctx.note_created(link)` on success.
 
 use std::io;
@@ -47,11 +47,30 @@ pub fn run(ctx: &mut JobCtx, target: &Path, link: &Path, kind: LinkKind) -> Resu
 
     ctx.set_totals(1, 0);
     ctx.set_current(link);
+    let relative;
+    let target = if kind == LinkKind::SymbolicRelative {
+        if !target.is_absolute() {
+            return Err(JobError::Invalid(format!(
+                "target of a relative link must be given as an absolute path: {}",
+                target.display()
+            )));
+        }
+        let Some(text) = ctx.attempt(link, Operation::Link, |_| {
+            real_relative_target(link, target)
+        })?
+        else {
+            return Ok(());
+        };
+        relative = text;
+        relative.as_path()
+    } else {
+        target
+    };
     let result = loop {
         ctx.checkpoint()?;
         let fs = ctx.fs();
         let r = match kind {
-            LinkKind::Symbolic => fs.symlink(target, link),
+            LinkKind::Symbolic | LinkKind::SymbolicRelative => fs.symlink(target, link),
             LinkKind::Hard => fs.hard_link(target, link),
         };
         match r {
@@ -73,10 +92,29 @@ pub fn run(ctx: &mut JobCtx, target: &Path, link: &Path, kind: LinkKind) -> Resu
     Ok(())
 }
 
-/// Lexical relative path from the directory containing `link` to `target`, for "relative symlink"
-/// in the link dialog: `relative_target("/a/b/l", "/a/c/t") == "../c/t"`. Both paths must be
-/// absolute (otherwise `target` is returned unchanged); no file system access, `.`/`..` are not
-/// resolved. Pure helper used by the UI.
+/// The text of a relative symlink at `link` that reaches `target`. The kernel resolves such a text
+/// from the folder the link really is in, so both folders are looked up first (`canonicalize`:
+/// symlinks and `..` resolved). The target's own last name is kept: a link to a symlink points at
+/// that symlink.
+fn real_relative_target(link: &Path, target: &Path) -> io::Result<PathBuf> {
+    let (Some(dir), Some(name)) = (link.parent(), link.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the link path names no new entry",
+        ));
+    };
+    let real_link = std::fs::canonicalize(dir)?.join(name);
+    let real_target = match (target.parent(), target.file_name()) {
+        (Some(dir), Some(name)) => std::fs::canonicalize(dir)?.join(name),
+        _ => std::fs::canonicalize(target)?,
+    };
+    Ok(relative_target(&real_link, &real_target))
+}
+
+/// Textual relative path from the directory containing `link` to `target`:
+/// `relative_target("/a/b/l", "/a/c/t") == "../c/t"`. Both paths must be absolute (otherwise
+/// `target` is returned unchanged); no file system access. Only meaningful for REAL paths (no
+/// symlinked folders, no `..`): the engine resolves both before calling this.
 pub fn relative_target(link: &Path, target: &Path) -> PathBuf {
     if !link.is_absolute() || !target.is_absolute() {
         return target.to_path_buf();

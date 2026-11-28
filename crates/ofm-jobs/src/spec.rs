@@ -70,6 +70,9 @@ impl Default for ExtractOpts {
 pub enum LinkKind {
     /// Symlink with the given target text as is (absolute or relative as the caller prepared it).
     Symbolic,
+    /// Relative symlink: the target is given as an absolute path and the engine stores it
+    /// relative to the link's REAL folder (the file system resolves symlinks and `..` in both).
+    SymbolicRelative,
     /// Hard link.
     Hard,
 }
@@ -224,7 +227,9 @@ impl JobSpec {
             JobSpec::Delete { paths: p, .. } => format!("Delete {}", paths(p)),
             JobSpec::Mkdir { path } => format!("Create directory '{}'", path_name(path)),
             JobSpec::Link { link, kind, .. } => match kind {
-                LinkKind::Symbolic => format!("Create symbolic link '{}'", path_name(link)),
+                LinkKind::Symbolic | LinkKind::SymbolicRelative => {
+                    format!("Create symbolic link '{}'", path_name(link))
+                }
                 LinkKind::Hard => format!("Create hard link '{}'", path_name(link)),
             },
             JobSpec::SetAttrs { paths: p, .. } => format!("Change attributes of {}", paths(p)),

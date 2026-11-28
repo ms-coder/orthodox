@@ -66,6 +66,7 @@ pub fn run_copy(
     let mask = plan::parse_mask(opts.rename_mask.as_deref())?;
     let sources = plan::local_paths(sources)?;
     let names = plan::target_names(&sources, mask.as_ref())?;
+    let dest_dir = &plan::settle_dir(&*ctx.fs(), dest_dir)?;
     plan::check_destination(ctx, &sources, dest_dir, opts.follow_symlinks)?;
     let totals = plan::scan(ctx, &sources, opts.follow_symlinks)?;
     ctx.set_totals(totals.files, totals.bytes);

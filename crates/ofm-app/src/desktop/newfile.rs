@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use adw::prelude::*;
 use ofm_core::cmd;
+use ofm_core::paths::resolve_dotdot;
 use ofm_jobs::{Fs, RealFs};
 
 use super::editor;
@@ -169,24 +170,26 @@ fn create_and_edit(ctx: &Rc<AppContext>, path: PathBuf) {
     let worker_path = path.clone();
     let rx = wiring::run_on_pool(&ctx.services.pool, move |tx| {
         let fs: Arc<dyn Fs> = Arc::new(RealFs);
-        let _ = tx.send_blocking(create(fs.as_ref(), &worker_path));
+        let result = create(fs.as_ref(), &worker_path);
+        // The editor (GIO) needs the real place of a `..` path: resolved here, on the worker.
+        let _ = tx.send_blocking((result, resolve_dotdot(&worker_path)));
     });
     let weak = Rc::downgrade(ctx);
     wiring::attach(
         rx,
-        move |result| {
+        move |(result, real)| {
             let Some(ctx) = weak.upgrade() else {
                 return ControlFlow::Break(());
             };
             match result {
                 Ok(_) => {
                     let panel = ctx.active_controller();
-                    if let (Some(name), Some(parent)) = (path.file_name(), path.parent())
+                    if let (Some(name), Some(parent)) = (real.file_name(), real.parent())
                         && panel.location().local_path() == Some(parent)
                     {
                         panel.focus_name(name.to_owned());
                     }
-                    editor::open_in_editor(&ctx, &path);
+                    editor::open_in_editor(&ctx, &real);
                 }
                 Err(e) => ui::message(
                     &ctx,

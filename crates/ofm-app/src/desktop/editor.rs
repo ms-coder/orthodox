@@ -353,7 +353,13 @@ fn launch_gnome_text_editor(path: &Path) -> Result<(), String> {
         gio::AppInfoCreateFlags::NONE,
     )
     .map_err(|e| e.to_string())?;
-    let file = gio::File::for_path(path);
+    let file = super::gio_file(path).ok_or_else(|| {
+        format!(
+            "{}: {}",
+            tr("Cannot open a path that contains '..'"),
+            path.to_string_lossy()
+        )
+    })?;
     app.launch(&[file], None::<&gio::AppLaunchContext>)
         .map_err(|e| {
             format!(

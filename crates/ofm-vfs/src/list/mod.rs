@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use ofm_core::paths::resolve_dotdot;
 use ofm_core::{CancelToken, Entry, EntryKind, ListId, Location};
 
 use crate::error::VfsError;
@@ -68,7 +69,8 @@ impl PanelList {
     /// Stat (`lstat`) every path on the calling worker thread and build the list; paths that do
     /// not exist (or cannot be statted) are ignored and counted in the second tuple field.
     /// Duplicates (same path) keep the first occurrence, input order is preserved. Checks
-    /// `cancel` between paths.
+    /// `cancel` between paths. A path with `..` is stored as the real path the file system
+    /// resolves it to ([`resolve_dotdot`]), so that no later step can read the `..` differently.
     pub fn from_paths(
         title: impl Into<String>,
         base: Option<PathBuf>,
@@ -85,6 +87,7 @@ impl PanelList {
             if cancel.is_cancelled() {
                 return Err(VfsError::Cancelled);
             }
+            let path = resolve_dotdot(&path);
             if !seen.insert(path.clone()) {
                 continue; // duplicate: keep the first occurrence
             }
@@ -97,6 +100,7 @@ impl PanelList {
                 Err(_) => ignored += 1,
             }
         }
+        let base = base.map(|b| resolve_dotdot(&b));
         Ok((
             PanelList {
                 title: title.into(),
