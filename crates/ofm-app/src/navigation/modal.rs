@@ -187,6 +187,24 @@ pub fn with_header(content: &impl IsA<gtk::Widget>) -> adw::ToolbarView {
     view
 }
 
+/// `column` scrolling above an always visible `buttons` row, for dialogs that are taller than a
+/// small window. At a normal size nothing scrolls and the dialog keeps its natural height.
+pub fn scrollable(column: &gtk::Box, buttons: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_vexpand(true);
+    column.set_margin_bottom(0);
+    scroller.set_child(Some(column));
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    outer.append(&scroller);
+    buttons.set_margin_start(12);
+    buttons.set_margin_end(12);
+    buttons.set_margin_bottom(12);
+    outer.append(buttons);
+    outer
+}
+
 /// Vertical box with the standard dialog padding.
 pub fn padded_column(spacing: i32) -> gtk::Box {
     let column = gtk::Box::new(gtk::Orientation::Vertical, spacing);

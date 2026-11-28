@@ -267,11 +267,17 @@ impl FindWindow {
         grid.attach(&row_label(tr("Search _in:"), &roots), 0, 5, 1, 1);
         grid.attach(&roots, 1, 5, 1, 1);
         grid.attach(&browse, 2, 5, 1, 1);
-        let opts = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        for c in [&subdirs, &follow, &same_fs, &hidden, &archives] {
-            opts.append(c);
+        // Two rows, so that the window fits its default width with any theme font.
+        for (row, checks) in [
+            (6, &[&subdirs, &follow, &same_fs][..]),
+            (7, &[&hidden, &archives][..]),
+        ] {
+            let opts = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            for c in checks {
+                opts.append(*c);
+            }
+            grid.attach(&opts, 1, row, if row == 6 { 2 } else { 1 }, 1);
         }
-        grid.attach(&opts, 1, 6, 2, 1);
 
         let notice = ui::error_label();
         let start = ui::button(tr("Start"));
@@ -290,7 +296,7 @@ impl FindWindow {
         results.update_property(&[gtk::accessible::Property::Label(tr("Search results"))]);
         let frame = gtk::ScrolledWindow::new();
         frame.add_css_class("ofm-find-frame");
-        frame.set_min_content_height(200);
+        frame.set_min_content_height(100);
         frame.set_child(Some(&results));
         let run = SearchRun::new(model.clone());
         add_columns(&results, &model);
@@ -347,16 +353,15 @@ impl FindWindow {
         actions_row.append(&view);
         actions_row.append(&edit);
         actions_row.append(&panelize_btn);
-        actions_row.append(&close_after);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         actions_row.append(&spacer);
         actions_row.append(&warnings_button);
         actions_row.append(&close_button);
 
-        let form_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        form_buttons.set_halign(gtk::Align::End);
-        form_buttons.append(&start);
+        // Beside the last option row: a row of its own does not fit a 720p screen.
+        start.set_halign(gtk::Align::End);
+        grid.attach(&start, 2, 7, 1, 1);
 
         let column = gtk::Box::new(gtk::Orientation::Vertical, 8);
         column.set_margin_top(12);
@@ -365,24 +370,30 @@ impl FindWindow {
         column.set_margin_end(12);
         column.append(&grid);
         column.append(&notice);
-        column.append(&form_buttons);
         column.append(&row_label(tr("Res_ults:"), &results));
         column.append(&frame);
         column.append(&status);
+        column.append(&close_after);
         column.append(&actions_row);
 
+        // The window may be made smaller than the form (small screens): then it scrolls.
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_child(Some(&column));
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::new());
-        toolbar.set_content(Some(&column));
+        toolbar.set_content(Some(&scroller));
         let window = adw::Window::builder()
             .title(tr("Find files"))
             .default_width(980)
-            .default_height(720)
+            .default_height(670)
+            .width_request(360)
+            .height_request(240)
             .content(&toolbar)
             .build();
         window.set_transient_for(Some(&main.window));
         window.set_destroy_with_parent(true);
         window.add_css_class("ofm-window");
+        window.add_css_class("ofm-find");
         if let Some(app) = main.window.application() {
             window.set_application(Some(&app));
         }
