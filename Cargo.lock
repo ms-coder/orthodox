@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-app"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-config"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "async-channel",
  "libc",
@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-core"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "criterion 0.5.1",
  "libc",
@@ -1416,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-jobs"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "async-channel",
  "chrono",
@@ -1431,7 +1431,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-search"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "async-channel",
  "encoding_rs",
@@ -1450,7 +1450,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-testkit"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "tracing",
  "xattr",
@@ -1458,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-vfs"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "async-channel",
  "bzip2",
@@ -1482,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "ofm-viewer"
-version = "0.1.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "chardetng",
  "encoding_rs",

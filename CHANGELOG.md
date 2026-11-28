@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.0.0-rc.1 (unreleased)
+## 1.0.0-rc.1 (2026-11-28)
 
 First release candidate. Changes since the first packaged build (0.1.0).
+
+Performance has not been measured against the targets in the specification (startup time,
+folders with 100,000 files, memory use).
 
 ### Added
 
@@ -42,6 +45,20 @@ First release candidate. Changes since the first packaged build (0.1.0).
 - The program no longer aborts when the terminal follows the panel into a folder whose name is
   not UTF-8
 - `ofm DIR` handed to a running instance keeps `..` in the path. `--help` names the project URL
+
+- File operations in a panel opened through `..` behind a symbolic link act in the folder the
+  panel shows, not in the one the spelled path suggests
+- Panelizing `ls -a` or `find .` no longer lists the current folder or the one above it as a row;
+  search results never list a searched folder or a folder above it
+- The function key bar no longer lags behind `Shift`, `Ctrl` and `Alt`; a click uses the keys
+  held at that moment
+- The command line is not selected when the focus returns to it; the panel splitter can be
+  dragged; many tabs no longer push the panels away; the compare and find windows fit small
+  screens
+- One highlighted row in menus and lists: the pointer outlines, it does not look selected
+- Times of files inside zip archives are shown in local time correctly
+- The theme choice is saved for any theme name
+- Shortcuts such as `Alt+F2` are requested from GNOME once the window is on screen
 
 ### Known limitations
 

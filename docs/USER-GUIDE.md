@@ -314,10 +314,13 @@ Viewer and desktop:
 - The viewer search ignores case for ASCII letters only (regular expressions excepted).
   Text that the file's encoding cannot represent is never found. A regular-expression match
   longer than 64 KiB that crosses a 1 MiB boundary of the file can be missed.
-- GNOME owns keys such as `Alt+F2`. OFM asks for them while its window has the focus; the
-  desktop may ask you once, and `Super+Esc` gives them back. With
-  `[general] inhibit_system_shortcuts = false`, or on a desktop without this feature,
-  OFM does not get them.
+- GNOME owns keys such as `Alt+F2`. OFM asks for them while its window has the focus, and
+  GNOME asks you to allow it. With the package installed the answer should be remembered; run
+  from `cargo` without a desktop file, GNOME asks at every start. While allowed, other desktop
+  shortcuts (possibly `Alt+Tab`) go to OFM too, and `Super+Esc` gives them back. The viewer and
+  find windows do not ask. With `[general] inhibit_system_shortcuts = false` OFM does not get
+  these keys. The remembering has not been verified on a real session.
+- Performance (startup time, folders with 100,000 files, memory) has not been measured yet.
 - The interface is in English only.
 - `mc` key sequences such as `Ctrl+X Q` do not exist; those actions use single keys.
 
