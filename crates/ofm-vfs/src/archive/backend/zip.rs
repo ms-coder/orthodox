@@ -9,7 +9,7 @@
 //! random-access format) and verifies CRC/MAC by draining each entry to EOF. ZipCrypto and AES
 //! ask the `PasswordProvider` (`retry = true` after a wrong one, a bounded number of times); the
 //! password is checked against entry data before anything is delivered (see `password`), and only
-//! then reported via `accepted`.
+//! then reported via `accepted`. Modification times: see `time`.
 //!
 //! The reader borrows the `PasswordProvider` (`Box<dyn ArchiveReader + 'p>`): visit asks for
 //! passwords lazily, so the provider must outlive the reader, which it does in every caller
@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use ofm_core::CancelToken;
 use zip::result::ZipError;
-use zip::{DateTime, System, ZipArchive};
+use zip::{System, ZipArchive};
 
 use crate::archive::EntrySafety;
 use crate::archive::error::ArchiveError;
@@ -35,6 +35,7 @@ use crate::archive::reader::{ArchiveReader, VisitFn};
 use super::stream::{EntryStream, Fused, catch_panic, drain, map_io};
 
 mod password;
+mod time;
 
 use password::{Candidate, Unlock, unlock};
 
@@ -73,6 +74,8 @@ pub fn open<'p>(
     cancel: &CancelToken,
 ) -> Result<Box<dyn ArchiveReader + 'p>, ArchiveError> {
     let file = std::fs::File::open(path).map_err(|e| ArchiveError::io(path, e))?;
+    // A second handle for the raw headers (see `time::central_extra`).
+    let headers = file.try_clone().map_err(|e| ArchiveError::io(path, e))?;
     let mut zf = catch_panic(path, || {
         ZipArchive::new(file).map_err(|e| map_zip_err(path, e))
     })?;
@@ -100,7 +103,10 @@ pub fn open<'p>(
                 kind: zip_kind(&entry),
                 size: entry.size(),
                 packed_size: entry.compressed_size(),
-                mtime_ns: entry.last_modified().and_then(dos_dt_to_ns),
+                mtime_ns: time::entry_mtime_ns(
+                    &time::central_extra(&headers, entry.central_header_start()),
+                    entry.last_modified(),
+                ),
                 mode: entry.unix_mode(),
                 encrypted: entry.encrypted(),
             })
@@ -188,34 +194,6 @@ fn raw_name_to_path(raw: &[u8], utf8: bool, host: System) -> PathBuf {
         }
     }
     PathBuf::from(OsString::from_vec(name))
-}
-
-/// DOS date/time to ns since the unix epoch; `None` when the stored value is invalid.
-fn dos_dt_to_ns(dt: DateTime) -> Option<i128> {
-    if !dt.is_valid() {
-        return None;
-    }
-    let days = days_from_civil(
-        i64::from(dt.year()),
-        u32::from(dt.month()),
-        u32::from(dt.day()),
-    );
-    let secs = days * 86_400
-        + i64::from(dt.hour()) * 3_600
-        + i64::from(dt.minute()) * 60
-        + i64::from(dt.second());
-    Some(i128::from(secs) * 1_000_000_000)
-}
-
-/// Days from civil date (Howard Hinnant's algorithm), valid for the full DOS range.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = i64::from((m + 9) % 12);
-    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 /// Map `zip` crate errors to [`ArchiveError`].
