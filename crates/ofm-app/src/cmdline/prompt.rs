@@ -6,10 +6,12 @@ use std::path::Path;
 use ofm_core::Location;
 
 /// The prompt for `loc`: `~/src/ofm$ ` for a local directory under home, `/etc$ ` elsewhere,
-/// and the lossy display form for archives / panelized lists.
+/// the lossy display form for archives. A panelized result list is not a directory (and the
+/// shell stays where it was), so its prompt is a bare `$ `.
 pub fn prompt_text(loc: &Location, home: &Path) -> String {
     let dir = match loc {
         Location::Local(p) => abbreviate_home(p, home),
+        Location::List { .. } => String::new(),
         other => other.display_lossy(),
     };
     format!("{dir}$ ")
@@ -70,7 +72,7 @@ mod tests {
                 },
                 &home()
             ),
-            "list:3$ "
+            "$ "
         );
     }
 

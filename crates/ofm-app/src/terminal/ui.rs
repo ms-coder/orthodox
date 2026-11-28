@@ -476,7 +476,7 @@ impl TerminalUi {
         // chrome widget (menu/F-key buttons) or nowhere: Far keeps typing possible, so move
         // it to the command line entry (T4.2) if one exists, else the terminal.
         if let Some(entry) = self.cmdline_entry() {
-            entry.grab_focus();
+            entry.grab_focus_without_selecting();
         } else {
             self.term.grab_focus();
         }

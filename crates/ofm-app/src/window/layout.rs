@@ -116,20 +116,38 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &MainWindow) {
 
     // A drag that moved the divider updates the ratio. Reading `notify::position` instead would
     // also catch GTK's own re-allocations (hiding a panel, resizing) and corrupt the ratio.
+    // The paned's own gesture claims the drag, so another gesture never sees it end: watch the
+    // raw button events. `held` is the divider position at the press, while the button is down.
+    let held: Rc<Cell<Option<i32>>> = Rc::default();
     {
         let st = Rc::clone(&state);
         let panels = win.panels.clone();
-        let drag = gtk::GestureDrag::new();
-        drag.set_propagation_phase(gtk::PropagationPhase::Capture);
-        drag.connect_drag_end(move |_, dx, _| {
-            if dx.abs() < 1.0 || st.one_panel() {
-                return;
+        let held = Rc::clone(&held);
+        let raw = gtk::EventControllerLegacy::new();
+        raw.set_propagation_phase(gtk::PropagationPhase::Capture);
+        raw.connect_event(move |_, event| {
+            use gtk::gdk::EventType;
+            match event.event_type() {
+                EventType::ButtonPress | EventType::TouchBegin => {
+                    held.set(Some(panels.position()));
+                }
+                EventType::ButtonRelease
+                | EventType::TouchEnd
+                | EventType::TouchCancel
+                | EventType::GrabBroken => {
+                    if let Some(start) = held.take()
+                        && start != panels.position()
+                        && !st.one_panel()
+                        && let Some(r) = position_to_ratio(panels.position(), panels.width())
+                    {
+                        st.set_ratio(r);
+                    }
+                }
+                _ => {}
             }
-            if let Some(r) = position_to_ratio(panels.position(), panels.width()) {
-                st.set_ratio(r);
-            }
+            gtk::glib::Propagation::Proceed
         });
-        win.panels.add_controller(drag);
+        win.panels.add_controller(raw);
     }
 
     // Keep the proportion when the window size changes: the surface reports its new width before
@@ -141,8 +159,11 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &MainWindow) {
             let Some(surface) = w.surface() else { return };
             let st = Rc::clone(&st);
             let panels = panels.clone();
+            let held = Rc::clone(&held);
             surface.connect_layout(move |_, width, _| {
-                if st.one_panel() {
+                // The surface lays out all the time, also while the divider is dragged:
+                // re-applying the stored ratio then would pull it back at once.
+                if st.one_panel() || held.get().is_some() {
                     return;
                 }
                 let pos = ratio_to_position(st.ratio(), width);

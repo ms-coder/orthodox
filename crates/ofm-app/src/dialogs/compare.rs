@@ -151,8 +151,10 @@ pub fn present(
     let run = ui::button(tr("Compare"));
     run.set_widget_name("ofm-compare-run");
     run.add_css_class("suggested-action");
-    column.append(&ui::button_row(&[&cancel, &run]));
-    dialog.set_child(Some(&modal::with_header(&column)));
+    let buttons = ui::button_row(&[&cancel, &run]);
+    dialog.set_child(Some(&modal::with_header(&modal::scrollable(
+        &column, &buttons,
+    ))));
     // The checked mode radio has the focus: arrows switch the mode, Enter starts the comparison.
     if let Some((_, b)) = mode_buttons.iter().find(|(m, _)| *m == initial.mode) {
         dialog.set_focus(Some(b));

@@ -157,9 +157,13 @@ pub fn present_over(
         _guard: ctx.enter_modal(),
     });
     let weak_stack = Rc::downgrade(&stack);
+    let weak_ctx = Rc::downgrade(ctx);
     dialog.connect_closed(move |_| {
         if let Some(stack) = weak_stack.upgrade() {
             stack.remove(id);
+        }
+        if let Some(ctx) = weak_ctx.upgrade() {
+            crate::chrome::reset_fkey_modifiers(&ctx);
         }
     });
     // Every dialog resolves its keys through the keymap's `dialog` section itself: libadwaita
@@ -167,7 +171,7 @@ pub fn present_over(
     // (see `dispatch::install_key_controller`).
     dispatch::install_key_controller(dialog, ctx, WindowKind::Dialog);
     // The dialog takes the key releases, so the F-key bar would keep showing the labels of the
-    // modifiers held when it was opened (Shift+F8).
+    // modifiers held when it was opened (Shift+F8); closing it resets again.
     crate::chrome::reset_fkey_modifiers(ctx);
     // Hook for the theme's dialog colours (`theme::css`).
     dialog.add_css_class("ofm-dialog");
@@ -181,6 +185,24 @@ pub fn with_header(content: &impl IsA<gtk::Widget>) -> adw::ToolbarView {
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(content));
     view
+}
+
+/// `column` scrolling above an always visible `buttons` row, for dialogs that are taller than a
+/// small window. At a normal size nothing scrolls and the dialog keeps its natural height.
+pub fn scrollable(column: &gtk::Box, buttons: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_vexpand(true);
+    column.set_margin_bottom(0);
+    scroller.set_child(Some(column));
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    outer.append(&scroller);
+    buttons.set_margin_start(12);
+    buttons.set_margin_end(12);
+    buttons.set_margin_bottom(12);
+    outer.append(buttons);
+    outer
 }
 
 /// Vertical box with the standard dialog padding.

@@ -127,7 +127,7 @@ pub(crate) fn install(ctx: &Rc<AppContext>, win: &MainWindow) {
                 cursor,
                 &complete::completed_word(&name, is_dir, style),
             );
-            w.entry.grab_focus();
+            w.entry.grab_focus_without_selecting();
         });
     }
 
@@ -187,6 +187,8 @@ pub(crate) fn install(ctx: &Rc<AppContext>, win: &MainWindow) {
         });
         w.popover.add_controller(controller);
     }
+
+    keep_cursor_on_focus(&w.entry);
 
     // Every text change updates the flag that switches key resolution to the [cmdline] section,
     // invalidates in-flight completions and closes a candidate list.
@@ -271,6 +273,33 @@ pub(crate) fn install(ctx: &Rc<AppContext>, win: &MainWindow) {
     refresh_prompt(ctx);
 }
 
+/// `GtkEntry` selects its whole text on `grab_focus`, which GTK itself calls when it gives the
+/// focus back after a dialog or popover closed: the next key would then replace the line. Undo
+/// that selection and keep the cursor where it was.
+fn keep_cursor_on_focus(entry: &gtk::Entry) {
+    let focus = gtk::EventControllerFocus::new();
+    let weak = entry.downgrade();
+    focus.connect_enter(move |_| {
+        let Some(entry) = weak.upgrade() else { return };
+        // The selection is made after this signal; one that is already there is the user's.
+        if entry.selection_bounds().is_some() {
+            return;
+        }
+        let position = entry.position();
+        let weak = weak.clone();
+        // High priority: before the next input event is handled.
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            if let Some(entry) = weak.upgrade()
+                && entry.selection_bounds() == Some((0, i32::from(entry.text_length())))
+            {
+                entry.set_position(position);
+            }
+            glib::ControlFlow::Break
+        });
+    });
+    entry.add_controller(focus);
+}
+
 /// Per-panel wiring: tab switches move the Location subscription to the new active tab.
 pub(crate) fn install_panel_view(ctx: &Rc<AppContext>, view: &PanelView) {
     let weak = Rc::downgrade(ctx);
@@ -316,7 +345,7 @@ fn refresh_prompt(ctx: &AppContext) {
 fn focus_and_type(ctx: &Rc<AppContext>, c: char) {
     let Some(w) = widgets(ctx) else { return };
     let entry = &w.entry;
-    entry.grab_focus();
+    entry.grab_focus_without_selecting();
     let len = entry.text().len() as i32;
     entry.set_position(len);
     let mut pos = len;
@@ -329,7 +358,7 @@ fn set_entry_text(entry: &gtk::Entry, text: &str, focus: bool) {
     entry.set_text(text);
     entry.set_position(text.len() as i32);
     if focus {
-        entry.grab_focus();
+        entry.grab_focus_without_selecting();
     }
 }
 
@@ -338,7 +367,7 @@ fn insert_at_cursor(ctx: &Rc<AppContext>, text: &str) {
     let Some(w) = widgets(ctx) else { return };
     let entry = &w.entry;
     let was_focused = entry.has_focus();
-    entry.grab_focus();
+    entry.grab_focus_without_selecting();
     if !was_focused {
         entry.set_position(entry.text().len() as i32);
     }

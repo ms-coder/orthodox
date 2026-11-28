@@ -100,8 +100,6 @@ pub fn open(ctx: &Rc<AppContext>, siblings: Vec<PathBuf>, idx: usize) -> Option<
     notice.set_visible(false);
     let hint = status_label("ofm-status-dim");
     hint.set_text(&hints(ctx));
-    hint.set_hexpand(true);
-    hint.set_halign(gtk::Align::Start);
     hint.set_ellipsize(gtk::pango::EllipsizeMode::End);
 
     let adj = gtk::Adjustment::new(0.0, 0.0, 1.0, 1.0, 1.0, 1.0);
@@ -116,12 +114,12 @@ pub fn open(ctx: &Rc<AppContext>, siblings: Vec<PathBuf>, idx: usize) -> Option<
     status.add_css_class("ofm-statusbox");
     status.append(&left);
     status.append(&notice);
-    status.append(&hint);
     status.append(&right);
     let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
     column.append(&title);
     column.append(&body);
     column.append(&status);
+    column.append(&hint);
 
     let window = adw::ApplicationWindow::builder()
         .content(&column)

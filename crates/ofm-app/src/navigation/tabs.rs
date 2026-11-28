@@ -94,6 +94,8 @@ pub fn tab_title(loc: &Location) -> String {
 /// The tab bar of one panel side.
 pub struct TabBar {
     root: gtk::Box,
+    /// Holds `root`: many tabs shrink, then scroll, and never widen the panel.
+    scroller: gtk::ScrolledWindow,
     host: Rc<PanelHost>,
     /// Controllers whose `changed` signal is already connected (captions follow navigation).
     watched: RefCell<Vec<Weak<PanelController>>>,
@@ -104,14 +106,30 @@ impl TabBar {
     pub fn install(ctx: &Rc<AppContext>, view: &PanelView) -> Rc<TabBar> {
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         root.add_css_class("ofm-tabbar");
-        root.set_visible(false);
-        view.tab_bar_slot.append(&root);
+        let scroller = gtk::ScrolledWindow::new();
+        scroller.set_policy(gtk::PolicyType::External, gtk::PolicyType::Never);
+        scroller.set_child(Some(&root));
+        scroller.set_visible(false);
+        view.tab_bar_slot.append(&scroller);
         let bar = Rc::new(TabBar {
             root,
+            scroller,
             host: Rc::clone(ctx.host(view.side)),
             watched: RefCell::new(Vec::new()),
         });
         bar.rebuild();
+        // A resized panel must keep the active tab in sight.
+        let weak = Rc::downgrade(&bar);
+        bar.scroller.hadjustment().connect_changed(move |_| {
+            // This is emitted while the strip is being allocated, when a new value would not be
+            // drawn: scroll afterwards.
+            let weak = weak.clone();
+            gtk::glib::idle_add_local_once(move || {
+                if let Some(b) = weak.upgrade() {
+                    b.reveal_active();
+                }
+            });
+        });
         let weak = Rc::downgrade(&bar);
         bar.host.tabs_changed.connect({
             let weak = weak.clone();
@@ -131,7 +149,32 @@ impl TabBar {
 
     /// Whether the bar is currently shown (tests).
     pub fn is_visible(&self) -> bool {
-        self.root.is_visible()
+        self.scroller.is_visible()
+    }
+
+    /// Whether the active tab is inside the visible part of the strip (tests).
+    pub fn active_in_view(&self) -> bool {
+        self.active_span().is_some_and(|(from, to)| {
+            let adj = self.scroller.hadjustment();
+            from >= adj.value() - 1.0 && to <= adj.value() + adj.page_size() + 1.0
+        })
+    }
+
+    /// Horizontal extent of the active tab in the strip, once it is laid out.
+    fn active_span(&self) -> Option<(f64, f64)> {
+        let mut item = self.root.first_child()?;
+        for _ in 0..self.host.active_index() {
+            item = item.next_sibling()?;
+        }
+        let b = item.compute_bounds(&self.root)?;
+        (b.width() > 0.0).then(|| (f64::from(b.x()), f64::from(b.x() + b.width())))
+    }
+
+    /// Scroll the strip so that the active tab is visible.
+    fn reveal_active(&self) {
+        if let Some((from, to)) = self.active_span() {
+            self.scroller.hadjustment().clamp_page(from, to);
+        }
     }
 
     /// Captions of the tabs in order (tests, accessibility).
@@ -170,7 +213,7 @@ impl TabBar {
         let tabs = self.host.tabs();
         let active = self.host.active_index();
         let any_locked = tabs.iter().any(|t| t.locked());
-        self.root.set_visible(tabs.len() > 1 || any_locked);
+        self.scroller.set_visible(tabs.len() > 1 || any_locked);
         for (i, tab) in tabs.iter().enumerate() {
             self.watch(tab);
             let item = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -189,6 +232,8 @@ impl TabBar {
             let label = gtk::Label::new(Some(&title));
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             label.set_max_width_chars(24);
+            // Shrunk tabs stay recognisable; beyond that the strip scrolls.
+            label.set_width_chars(i32::try_from(title.chars().count().min(6)).unwrap_or(6));
             item.append(&label);
             item.set_tooltip_text(Some(&crate::search::lists::location_label(
                 &tab.services().lists,
@@ -219,6 +264,20 @@ impl TabBar {
             item.add_controller(click);
             self.root.append(&item);
         }
+        // The new items have no size before the next layout.
+        let weak = Rc::downgrade(self);
+        let frames = std::cell::Cell::new(0u8);
+        self.root.add_tick_callback(move |_, _| {
+            frames.set(frames.get() + 1);
+            let Some(bar) = weak.upgrade() else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            if bar.active_span().is_none() && frames.get() < 10 {
+                return gtk::glib::ControlFlow::Continue;
+            }
+            bar.reveal_active();
+            gtk::glib::ControlFlow::Break
+        });
     }
 }
 

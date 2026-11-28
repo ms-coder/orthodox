@@ -198,6 +198,8 @@ pub fn goto(ctx: &Rc<AppContext>, session: &Rc<Session>) {
     row.append(&offset);
     if session.is_hex() {
         offset.set_active(true);
+    } else {
+        line.set_active(true);
     }
     column.append(&row);
     column.append(&ui::caption(tr(

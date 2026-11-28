@@ -253,9 +253,13 @@ pub fn present(ctx: &Rc<AppContext>, kind: TransferKind) {
     mask.set_text(single_name.as_deref().unwrap_or("*"));
     let mask_label = match (kind, single_name.is_some()) {
         (TransferKind::Rename, _) => prompt.clone(),
-        (_, true) => {
-            tr("Name in the destination (a different name copies under that name):").to_owned()
+        (_, true) => match kind {
+            TransferKind::Move => {
+                tr("Name in the destination (a different name moves under that name):")
+            }
+            _ => tr("Name in the destination (a different name copies under that name):"),
         }
+        .to_owned(),
         (_, false) => tr("Rename mask (for example *.bak; * keeps the names):").to_owned(),
     };
     column.append(&ui::label(&mask_label));

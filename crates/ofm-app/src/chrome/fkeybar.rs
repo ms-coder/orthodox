@@ -1,7 +1,14 @@
 //! The F-key bar (F32): ten clickable cells showing the command bound to F1..F10 in the current
 //! keymap. Holding Shift/Ctrl/Alt switches the labels to the modified bindings (`Shift+F5` ...).
+//!
+//! Modifier state: GDK reports the state BEFORE a key event (and so does the `modifiers` signal),
+//! so the labels are derived from the modifier key values of press and release ([`ModTracker`]),
+//! reset whenever focus or activation changes (dialogs, popovers, other windows may swallow a
+//! release) and re-read from the pointer when it moves over the bar. A click never uses what the
+//! bar shows: it resolves the command from the modifier state of the click event itself, so a
+//! stale label (e.g. a release the compositor kept) cannot run another, destructive command.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use gtk::gdk;
@@ -18,16 +25,89 @@ const KEYS: u8 = 10;
 struct FCell {
     button: gtk::Button,
     label: gtk::Label,
-    /// Command currently shown (what a click runs).
-    command: Cell<Option<CommandId>>,
+}
+
+/// One of the modifiers that have F-key variants (Super and AltGr have none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModKind {
+    Shift,
+    Ctrl,
+    Alt,
+}
+
+impl ModKind {
+    fn of(key: gdk::Key) -> Option<ModKind> {
+        match key {
+            gdk::Key::Shift_L | gdk::Key::Shift_R => Some(ModKind::Shift),
+            gdk::Key::Control_L | gdk::Key::Control_R => Some(ModKind::Ctrl),
+            // Alt pressed after Shift reports Meta on common layouts.
+            gdk::Key::Alt_L | gdk::Key::Alt_R | gdk::Key::Meta_L | gdk::Key::Meta_R => {
+                Some(ModKind::Alt)
+            }
+            _ => None,
+        }
+    }
+
+    fn field(self, mods: &mut Mods) -> &mut bool {
+        match self {
+            ModKind::Shift => &mut mods.shift,
+            ModKind::Ctrl => &mut mods.ctrl,
+            ModKind::Alt => &mut mods.alt,
+        }
+    }
+}
+
+/// The modifier keys seen going down (by hardware key code, so left and right count separately).
+#[derive(Debug, Default)]
+pub struct ModTracker {
+    down: Vec<(u32, ModKind)>,
+}
+
+impl ModTracker {
+    /// Modifiers held AFTER a key event. `state` is what GDK reports: the state before it.
+    pub fn after(
+        &mut self,
+        key: gdk::Key,
+        keycode: u32,
+        state: gdk::ModifierType,
+        pressed: bool,
+    ) -> Mods {
+        let mut mods = mods_from_state(state);
+        // A release we never got: nothing of that kind was held before this event.
+        self.down.retain(|&(_, k)| *k.field(&mut mods));
+        let kind = ModKind::of(key).or_else(|| {
+            self.down
+                .iter()
+                .find(|&&(c, _)| c == keycode && !pressed)
+                .map(|&(_, k)| k)
+        });
+        if let Some(kind) = kind {
+            self.down.retain(|&(c, _)| c != keycode);
+            if pressed {
+                self.down.push((keycode, kind));
+            }
+            *kind.field(&mut mods) = self.down.iter().any(|&(_, k)| k == kind);
+        }
+        mods
+    }
+
+    /// Forget every key (focus left; releases may never arrive).
+    pub fn clear(&mut self) {
+        self.down.clear();
+    }
 }
 
 /// The bar widget and its state.
 pub struct FKeyBar {
     /// Root widget (goes into `MainWindow::fkeybar_slot`).
     pub root: gtk::Box,
-    cells: Vec<Rc<FCell>>,
+    cells: Vec<FCell>,
     mods: Cell<Mods>,
+    tracker: RefCell<ModTracker>,
+    /// Modifier state of the button/touch release being dispatched right now.
+    click_mods: Cell<Option<Mods>>,
+    /// Command the last click ran (tests).
+    last_click: Cell<Option<CommandId>>,
     ctx: Weak<AppContext>,
 }
 
@@ -75,31 +155,58 @@ impl FKeyBar {
             button.set_focus_on_click(false);
             button.add_css_class("ofm-fkey");
             root.append(&button);
-            cells.push(Rc::new(FCell {
-                button,
-                label,
-                command: Cell::new(None),
-            }));
+            cells.push(FCell { button, label });
         }
         let bar = Rc::new(FKeyBar {
             root,
             cells,
             mods: Cell::new(Mods::default()),
+            tracker: RefCell::default(),
+            click_mods: Cell::new(None),
+            last_click: Cell::new(None),
             ctx: Rc::downgrade(ctx),
         });
-        for cell in &bar.cells {
+        for (n, cell) in (1..=KEYS).zip(&bar.cells) {
             let weak = Rc::downgrade(&bar);
-            let cell = Rc::clone(cell);
-            let button = cell.button.clone();
-            button.connect_clicked(move |_| {
-                let Some(bar) = weak.upgrade() else { return };
-                if let (Some(ctx), Some(cmd)) = (bar.ctx.upgrade(), cell.command.get()) {
-                    ctx.execute(cmd);
+            cell.button.connect_clicked(move |_| {
+                if let Some(bar) = weak.upgrade() {
+                    bar.run_click(n);
                 }
             });
         }
+        follow_pointer(&bar);
         bar.refresh();
         bar
+    }
+
+    /// Run F`n` with the modifiers of the click event (none for a click without one, e.g. from
+    /// assistive technology). Never what the labels show.
+    fn run_click(&self, n: u8) {
+        let mods = self.click_mods.take().unwrap_or_default();
+        self.set_mods(mods);
+        let Some(ctx) = self.ctx.upgrade() else {
+            return;
+        };
+        let cmd = command_for(&ctx, n, mods).filter(|c| ctx.command_available(*c));
+        self.last_click.set(cmd);
+        if let Some(cmd) = cmd {
+            ctx.execute(cmd);
+        }
+    }
+
+    /// A key went down or up in the window.
+    fn key_event(&self, key: gdk::Key, keycode: u32, state: gdk::ModifierType, pressed: bool) {
+        let mods = self
+            .tracker
+            .borrow_mut()
+            .after(key, keycode, state, pressed);
+        self.set_mods(mods);
+    }
+
+    /// Show the unmodified labels and forget the held keys.
+    pub fn reset_mods(&self) {
+        self.tracker.borrow_mut().clear();
+        self.set_mods(Mods::default());
     }
 
     /// Show the variants for `mods` (called when the held modifiers change).
@@ -123,7 +230,6 @@ impl FKeyBar {
         for (i, cell) in self.cells.iter().enumerate() {
             let n = u8::try_from(i + 1).unwrap_or(1);
             let cmd = command_for(&ctx, n, mods);
-            cell.command.set(cmd);
             let text = cmd.map(short_label).unwrap_or_default();
             cell.label.set_text(&text);
             // A key without a command, or a command without a handler (not implemented yet),
@@ -159,7 +265,19 @@ impl FKeyBar {
             .collect()
     }
 
-    /// Run the command of cell `n` (1..=10) as a click would (tests).
+    /// The command the last click ran (tests).
+    pub fn last_click(&self) -> Option<CommandId> {
+        self.last_click.get()
+    }
+
+    /// The button of cell `n` (1..=10) (tests: real pointer clicks).
+    pub fn button(&self, n: usize) -> Option<gtk::Button> {
+        n.checked_sub(1)
+            .and_then(|i| self.cells.get(i))
+            .map(|c| c.button.clone())
+    }
+
+    /// Click cell `n` (1..=10) without a pointer event: the unmodified command (tests).
     pub fn click(&self, n: usize) {
         if let Some(c) = n.checked_sub(1).and_then(|i| self.cells.get(i)) {
             c.button.emit_clicked();
@@ -167,25 +285,84 @@ impl FKeyBar {
     }
 }
 
+/// Keep the labels in step with the pointer: a pointer event carries the current modifier state,
+/// which repairs a stale label before it can be clicked and is what a click runs with.
+fn follow_pointer(bar: &Rc<FKeyBar>) {
+    let motion = gtk::EventControllerMotion::new();
+    motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = Rc::downgrade(bar);
+    motion.connect_motion(move |c, _, _| {
+        if let Some(bar) = weak.upgrade() {
+            bar.set_mods(mods_from_state(c.current_event_state()));
+        }
+    });
+    bar.root.add_controller(motion);
+
+    // Capture phase on the bar: runs before the button's own gesture emits `clicked`.
+    let raw = gtk::EventControllerLegacy::new();
+    raw.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = Rc::downgrade(bar);
+    raw.connect_event(move |_, event| {
+        let kind = event.event_type();
+        let released = matches!(
+            kind,
+            gdk::EventType::ButtonRelease | gdk::EventType::TouchEnd
+        );
+        let pressed = matches!(
+            kind,
+            gdk::EventType::ButtonPress | gdk::EventType::TouchBegin
+        );
+        if (pressed || released)
+            && let Some(bar) = weak.upgrade()
+        {
+            let mods = mods_from_state(event.modifier_state());
+            bar.set_mods(mods);
+            if released {
+                bar.click_mods.set(Some(mods));
+                // Only for the `clicked` of this very event.
+                let weak = Rc::downgrade(&bar);
+                glib::idle_add_local_once(move || {
+                    if let Some(bar) = weak.upgrade() {
+                        bar.click_mods.set(None);
+                    }
+                });
+            }
+        }
+        glib::Propagation::Proceed
+    });
+    bar.root.add_controller(raw);
+}
+
 /// Track the held modifiers on `window` (capture phase, never consumes keys) and reset them when
-/// the window loses focus, so a Shift released elsewhere does not leave the bar in Shift mode.
+/// the activation or the focused widget changes (another window, a dialog or a popover opening or
+/// closing), because the release may then be delivered elsewhere or nowhere.
 pub fn follow_modifiers(window: &impl IsA<gtk::Window>, bar: &Rc<FKeyBar>) {
     let controller = gtk::EventControllerKey::new();
     controller.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = Rc::downgrade(bar);
-    controller.connect_modifiers(move |_, state| {
+    controller.connect_key_pressed(move |_, key, keycode, state| {
         if let Some(bar) = weak.upgrade() {
-            bar.set_mods(mods_from_state(state));
+            bar.key_event(key, keycode, state, true);
         }
         glib::Propagation::Proceed
     });
+    let weak = Rc::downgrade(bar);
+    controller.connect_key_released(move |_, key, keycode, state| {
+        if let Some(bar) = weak.upgrade() {
+            bar.key_event(key, keycode, state, false);
+        }
+    });
     window.as_ref().add_controller(controller);
     let weak = Rc::downgrade(bar);
-    window.as_ref().connect_is_active_notify(move |w| {
-        if !w.is_active()
-            && let Some(bar) = weak.upgrade()
-        {
-            bar.set_mods(Mods::default());
+    window.as_ref().connect_is_active_notify(move |_| {
+        if let Some(bar) = weak.upgrade() {
+            bar.reset_mods();
+        }
+    });
+    let weak = Rc::downgrade(bar);
+    window.as_ref().connect_focus_widget_notify(move |_| {
+        if let Some(bar) = weak.upgrade() {
+            bar.reset_mods();
         }
     });
 }
@@ -204,5 +381,30 @@ mod tests {
             mods_from_state(gdk::ModifierType::LOCK_MASK),
             Mods::default()
         );
+    }
+
+    #[test]
+    fn tracker_follows_press_and_release_not_the_stale_state() {
+        let shift = gdk::ModifierType::SHIFT_MASK;
+        let none = gdk::ModifierType::empty();
+        let mut t = ModTracker::default();
+        // GDK's state is the one before the event.
+        assert!(t.after(gdk::Key::Shift_L, 50, none, true).shift);
+        assert!(t.after(gdk::Key::Shift_R, 62, shift, true).shift);
+        assert!(t.after(gdk::Key::Shift_L, 50, shift, false).shift);
+        assert!(!t.after(gdk::Key::Shift_R, 62, shift, false).shift);
+        // Pressed elsewhere, released here.
+        let ctrl = gdk::ModifierType::CONTROL_MASK;
+        assert!(!t.after(gdk::Key::Control_L, 37, ctrl, false).ctrl);
+        // A lost release is forgotten once the state says nothing was held.
+        assert!(t.after(gdk::Key::Shift_L, 50, none, true).shift);
+        assert!(t.after(gdk::Key::Shift_R, 62, none, true).shift);
+        assert!(!t.after(gdk::Key::Shift_R, 62, shift, false).shift);
+        // Alt pressed with Shift held is Meta; released it still ends Alt.
+        assert!(t.after(gdk::Key::Meta_L, 64, shift, true).alt);
+        let both = shift | gdk::ModifierType::ALT_MASK;
+        assert!(!t.after(gdk::Key::Alt_L, 64, both, false).alt);
+        // Other keys leave the state as reported.
+        assert!(t.after(gdk::Key::a, 38, ctrl, true).ctrl);
     }
 }

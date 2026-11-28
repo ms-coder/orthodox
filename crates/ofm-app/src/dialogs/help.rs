@@ -102,6 +102,12 @@ impl Group {
         self.rows.push((label, hay));
     }
 
+    fn tooltip_last(&self, text: &str) {
+        if let Some((label, _)) = self.rows.last() {
+            label.set_tooltip_text(Some(text));
+        }
+    }
+
     /// Show the rows matching `needle`; hide the heading when no row matches.
     fn filter(&self, needle: &str) {
         let mut any = false;
@@ -169,13 +175,15 @@ pub fn present(ctx: &Rc<AppContext>) {
         }
         let mut group = Group::new(&list, tr(section_title(section)));
         for r in section_rows {
-            // "command - description - key(s)".
+            // "description - key(s)"; the command id (keymap.toml) is the tooltip and is
+            // found by the search.
             let text = if r.keys.is_empty() {
-                format!("{} \u{2014} {}", r.cmd, tr(r.title))
+                tr(r.title).to_owned()
             } else {
-                format!("{} \u{2014} {} \u{2014} {}", r.cmd, tr(r.title), r.keys)
+                format!("{} \u{2014} {}", tr(r.title), r.keys)
             };
             group.push_row(&list, &text, haystack(r));
+            group.tooltip_last(r.cmd.as_str());
         }
         groups.push(group);
     }
