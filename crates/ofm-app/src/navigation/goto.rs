@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use ofm_core::paths::tidy;
 use ofm_core::{Location, cmd};
 
 use super::modal;
@@ -66,8 +67,9 @@ pub fn parent_of(loc: &Location) -> Option<(Location, OsString)> {
     }
 }
 
-/// Resolve text typed in the "go to path" dialog: `~` expansion, relative to `base`, lexical
-/// cleanup of `.` and `..` (no file system access).
+/// Resolve text typed in the "go to path" dialog: `~` expansion, relative to `base`, `.` and
+/// redundant slashes dropped. `..` stays for the file system to resolve (no access here; the
+/// panel resolves it when it loads).
 pub fn resolve_input(text: &str, base: &Path, home: &Path) -> PathBuf {
     let text = text.trim();
     let joined = if text == "~" {
@@ -79,20 +81,12 @@ pub fn resolve_input(text: &str, base: &Path, home: &Path) -> PathBuf {
     } else {
         base.join(text)
     };
-    let mut out = PathBuf::new();
-    for comp in joined.components() {
-        match comp {
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::CurDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
+    let out = tidy(&joined);
     if out.as_os_str().is_empty() {
-        out.push("/");
+        PathBuf::from("/")
+    } else {
+        out
     }
-    out
 }
 
 // ---- navigation ----------------------------------------------------------------------------------
@@ -337,12 +331,15 @@ mod tests {
         assert_eq!(resolve_input("~", base, home), Path::new("/home/u"));
         assert_eq!(resolve_input("~/x", base, home), Path::new("/home/u/x"));
         assert_eq!(resolve_input("/etc/", base, home), Path::new("/etc"));
+        // `..` is never collapsed: only the file system knows where it leads.
         assert_eq!(
             resolve_input("sub/../a", base, home),
-            Path::new("/work/proj/a")
+            Path::new("/work/proj/sub/../a")
         );
-        assert_eq!(resolve_input("../..", base, home), Path::new("/"));
-        assert_eq!(resolve_input("../../../..", base, home), Path::new("/"));
+        assert_eq!(
+            resolve_input("../..", base, home),
+            Path::new("/work/proj/../..")
+        );
         assert_eq!(
             resolve_input("  ./x  ", base, home),
             Path::new("/work/proj/x")

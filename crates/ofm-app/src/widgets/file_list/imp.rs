@@ -599,8 +599,8 @@ impl FileList {
         };
         let files: Vec<gio::File> = names
             .iter()
-            .map(|n| gio::File::for_path(base.join(n)))
-            .collect();
+            .map(|n| crate::desktop::gio_file(&base.join(n)))
+            .collect::<Option<_>>()?;
         let list = gdk::FileList::from_array(&files);
         Some(gdk::ContentProvider::for_value(&list.to_value()))
     }

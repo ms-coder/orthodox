@@ -18,7 +18,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gtk::gio;
 use ofm_core::{Location, cmd};
 
 use crate::context::AppContext;
@@ -173,7 +172,16 @@ fn run_in_terminal(ctx: &Rc<AppContext>, path: &Path) {
 /// Open `path` with the default application (`ask`: let the user choose one first). Asynchronous;
 /// a failure is reported in a message dialog, dismissing the chooser is not a failure.
 pub fn launch_default(ctx: &Rc<AppContext>, path: PathBuf, ask: bool) {
-    let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&path)));
+    let Some(file) = super::gio_file(&path) else {
+        let what = format!(
+            "{}: {}",
+            tr("Cannot open a path that contains '..'"),
+            path.to_string_lossy()
+        );
+        ui::message(ctx, tr("Open"), &what);
+        return;
+    };
+    let launcher = gtk::FileLauncher::new(Some(&file));
     launcher.set_always_ask(ask);
     let parent = ctx.window().map(|w| w.window.clone());
     let weak = Rc::downgrade(ctx);

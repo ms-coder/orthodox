@@ -20,7 +20,8 @@ use crate::navigation::modal;
 pub fn build_mkdir(dir: &Path, text: &str, home: &Path) -> Result<PathBuf, String> {
     let path =
         resolve_path(text, dir, home).ok_or_else(|| tr("Enter a folder name.").to_owned())?;
-    if path == dir {
+    // `x/..` names an existing folder, not a new one.
+    if path == dir || path.file_name().is_none() {
         return Err(tr("Enter a folder name.").to_owned());
     }
     Ok(path)

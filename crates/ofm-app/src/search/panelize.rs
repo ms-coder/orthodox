@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use ofm_core::panelize::{Delimiter, PanelizeEvent, PanelizeSpec, PanelizeSummary, run_panelize};
+use ofm_core::paths::resolve_dotdot;
 use ofm_core::{CancelToken, Entry, ListId, Location};
 use ofm_search::Hit;
 use ofm_vfs::list::PanelList;
@@ -119,6 +120,8 @@ pub fn panelize_hits(
             }
             (entries, left_out)
         };
+        // A typed search root may contain `..`; the hits are spelled below the real folder.
+        let base = base.map(|b| resolve_dotdot(&b));
         let list = PanelList::from_entries(title, base, entries);
         let _ = tx.send_blocking((list, left_out));
     });

@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use ofm_core::Location;
 use ofm_core::mask::RenameMask;
@@ -221,6 +221,44 @@ fn classify(
         FileType::Symlink => totals.files += 1,
         FileType::Other => {}
     }
+}
+
+/// `dir` with every `missing/..` pair taken out, so that [`check_destination`] looks at the folder
+/// [`ensure_dir`] will really end up in: `new/../x` is `x` once `new` was created, but cannot be
+/// looked up before. Only a `..` that follows a name that does NOT exist is removed (that folder
+/// would be created as a plain folder, whose `..` is its parent); every `..` behind something
+/// that exists, symlinks included, stays for the kernel to resolve.
+pub fn settle_dir(fs: &dyn Fs, dir: &Path) -> Result<PathBuf, JobError> {
+    if !dir.components().any(|c| c == Component::ParentDir) {
+        return Ok(dir.to_path_buf());
+    }
+    let mut found = PathBuf::new();
+    let mut missing: Vec<&OsStr> = Vec::new();
+    for c in dir.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if missing.pop().is_none() {
+                    found.push("..");
+                }
+            }
+            Component::Normal(name) if missing.is_empty() => {
+                let next = found.join(name);
+                match fs.stat(&next) {
+                    Ok(_) => found = next,
+                    // A dangling symlink is there: what `..` means behind it is not known.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound && fs.lstat(&next).is_err() => {
+                        missing.push(name);
+                    }
+                    Err(e) => return Err(JobError::io(next, e)),
+                }
+            }
+            Component::Normal(name) => missing.push(name),
+            other => found.push(other.as_os_str()),
+        }
+    }
+    found.extend(missing);
+    Ok(found)
 }
 
 /// Refuse copying/moving a directory into itself or its own subtree (`DestInsideSource`).

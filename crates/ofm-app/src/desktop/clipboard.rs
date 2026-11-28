@@ -41,7 +41,12 @@ fn clipboard_of(ctx: &AppContext) -> Option<gdk::Clipboard> {
 
 /// Content provider carrying `paths` as a file list and as `x-special/gnome-copied-files`.
 pub fn provider_for(op: ClipOp, paths: &[PathBuf]) -> gdk::ContentProvider {
-    let files: Vec<gio::File> = paths.iter().map(gio::File::for_path).collect();
+    // All or nothing: our own format below carries the exact bytes either way.
+    let files: Vec<gio::File> = paths
+        .iter()
+        .map(|p| super::gio_file(p))
+        .collect::<Option<_>>()
+        .unwrap_or_default();
     let list = gdk::FileList::from_array(&files);
     let gnome = glib::Bytes::from_owned(clip::encode_gnome(op, paths));
     gdk::ContentProvider::new_union(&[
