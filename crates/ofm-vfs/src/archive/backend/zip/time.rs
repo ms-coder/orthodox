@@ -12,7 +12,13 @@
 //! Without them the DOS time is read in the local zone, as every other unzip program does; that
 //! is exact only for archives written in the same zone.
 
-use chrono::{Duration, FixedOffset, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+
+use chrono::{
+    Duration, FixedOffset, Local, LocalResult, NaiveDate, NaiveDateTime, NaiveTime, Offset,
+    TimeZone,
+};
 use zip::DateTime;
 
 use super::super::filetime_to_unix_ns;
@@ -25,11 +31,35 @@ const NTFS: u16 = 0x000a;
 /// (once, on Kiribati and Samoa, by a whole day).
 const MAX_GAP_HOURS: i64 = 48;
 
-/// Modification time of a central-directory entry in ns since the unix epoch; `None` when the
-/// entry has no usable time.
-pub(super) fn entry_mtime_ns(entry: &zip::read::ZipFileEntry<'_>) -> Option<i128> {
-    let extra: &[u8] = entry.extra_data().as_deref().unwrap_or(&[]);
-    extra_mtime_ns(extra).or_else(|| entry.last_modified().and_then(dos_local_to_ns))
+/// Size of the fixed part of a central-directory header, and its signature.
+const CENTRAL_HEADER_LEN: usize = 46;
+const CENTRAL_HEADER_SIGNATURE: &[u8] = b"PK\x01\x02";
+
+/// Modification time of an entry in ns since the unix epoch, from the extra data and the DOS
+/// date/time of its central-directory header; `None` when it has no usable time.
+pub(super) fn entry_mtime_ns(extra: &[u8], dos: Option<DateTime>) -> Option<i128> {
+    extra_mtime_ns(extra).or_else(|| dos.and_then(dos_local_to_ns))
+}
+
+/// The raw extra data of the central-directory header at `offset`; empty if it cannot be read.
+///
+/// The `zip` crate does not hand this out without opening the entry. Positional reads leave the
+/// cursor shared with the crate's reader alone.
+pub(super) fn central_extra(file: &File, offset: u64) -> Vec<u8> {
+    let mut header = [0u8; CENTRAL_HEADER_LEN];
+    if file.read_exact_at(&mut header, offset).is_err()
+        || !header.starts_with(CENTRAL_HEADER_SIGNATURE)
+    {
+        return Vec::new();
+    }
+    let name_len = u64::from(u16::from_le_bytes([header[28], header[29]]));
+    let extra_len = usize::from(u16::from_le_bytes([header[30], header[31]]));
+    let mut extra = vec![0; extra_len];
+    let start = offset.saturating_add(CENTRAL_HEADER_LEN as u64 + name_len);
+    if file.read_exact_at(&mut extra, start).is_err() {
+        return Vec::new();
+    }
+    extra
 }
 
 /// UTC modification time in the extra fields of one entry header.
@@ -64,10 +94,10 @@ fn extended_mtime_ns(body: &[u8]) -> Option<i128> {
     Some(i128::from(u32::from_le_bytes(secs)) * 1_000_000_000)
 }
 
-/// Body of a `0x000a` field: a reserved u16, then blocks of (tag u16, size u16, data). Block tag
+/// Body of a `0x000a` field: 4 reserved bytes, then blocks of (tag u16, size u16, data). Block tag
 /// 1 holds mtime, atime and ctime as Windows file times. A zero time means "none".
 fn ntfs_mtime_ns(body: &[u8]) -> Option<i128> {
-    let mut rest = body.get(2..)?;
+    let mut rest = body.get(4..)?;
     while rest.len() >= 4 {
         let tag = u16::from_le_bytes([rest[0], rest[1]]);
         let len = usize::from(u16::from_le_bytes([rest[2], rest[3]]));
@@ -91,18 +121,11 @@ fn dos_local_to_ns(dt: DateTime) -> Option<i128> {
     wall_to_ns(&Local, dos_wall_time(dt)?)
 }
 
-/// The wall-clock time of a DOS date/time (2 s resolution). `None` for an unusable value such as
-/// month or day 0; a day past the end of its month (April 31) is that month's last day.
+/// The wall-clock time of a DOS date/time (2 s resolution). `None` for a day that does not exist
+/// (the `zip` crate does not even hand such a value out).
 fn dos_wall_time(dt: DateTime) -> Option<NaiveDateTime> {
-    if !dt.is_valid() {
-        return None;
-    }
-    let (year, month, day) = (i32::from(dt.year()), dt.month(), dt.day());
-    let date = [day, 30, 29, 28]
-        .into_iter()
-        .filter(|&d| d <= day)
-        .find_map(|d| NaiveDate::from_ymd_opt(year, month, d))?;
-    let time = NaiveTime::from_hms_opt(dt.hour(), dt.minute(), dt.second())?;
+    let date = NaiveDate::from_ymd_opt(dt.year().into(), dt.month().into(), dt.day().into())?;
+    let time = NaiveTime::from_hms_opt(dt.hour().into(), dt.minute().into(), dt.second().into())?;
     Some(date.and_time(time))
 }
 
@@ -114,7 +137,9 @@ fn dos_wall_time(dt: DateTime) -> Option<NaiveDateTime> {
 fn wall_to_ns<Tz: TimeZone>(tz: &Tz, wall: NaiveDateTime) -> Option<i128> {
     let utc = match tz.from_local_datetime(&wall) {
         LocalResult::Single(dt) => dt.naive_utc(),
-        LocalResult::Ambiguous(first, _) => first.naive_utc(),
+        // chrono does not promise which of the two comes first (`Local` gives the later one
+        // first for some zones).
+        LocalResult::Ambiguous(a, b) => a.naive_utc().min(b.naive_utc()),
         LocalResult::None => wall - offset_before_gap(tz, wall)?,
     };
     Some(i128::from(utc.and_utc().timestamp_nanos_opt()?))
@@ -175,7 +200,7 @@ mod tests {
     fn ntfs_block_is_a_windows_file_time() {
         // reserved, tag 1, size 24, mtime = 2023-01-01T00:00:00Z, then atime and ctime.
         let mut body = Vec::new();
-        body.extend(le16(0));
+        body.extend([0u8; 4]);
         body.extend(le16(1));
         body.extend(le16(24));
         body.extend(133_170_048_000_000_010u64.to_le_bytes());
@@ -187,7 +212,7 @@ mod tests {
         );
         // A block of another kind (or a zero time = none) before the timestamps.
         let mut other = Vec::new();
-        other.extend(le16(0));
+        other.extend([0u8; 4]);
         other.extend(le16(2));
         other.extend(le16(8));
         other.extend([7u8; 8]);
@@ -202,7 +227,7 @@ mod tests {
     #[test]
     fn extra_fields_are_walked_and_the_finer_one_wins() {
         // 0x7875 (Unix uid/gid) first: the timestamps are still found.
-        let mut extra = field(0x7875, &[1, 4, 1000, 0, 0, 0, 4, 1000, 0, 0, 0]);
+        let mut extra = field(0x7875, &[1, 4, 0xe8, 3, 0, 0, 4, 0xe8, 3, 0, 0]);
         extra.extend(field(0x5455, &[1, 10, 0, 0, 0]));
         assert_eq!(extra_mtime_ns(&extra), Some(ns(10)));
         extra.extend(field(0x5455, &[1, 11, 0, 0, 0]));
@@ -233,7 +258,7 @@ mod tests {
     }
 
     fn dos(y: u16, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> DateTime {
-        DateTime::from_mdatetime(y, month, day, hour, minute, second).unwrap()
+        DateTime::from_date_and_time(y, month, day, hour, minute, second).unwrap()
     }
 
     #[test]
@@ -244,22 +269,20 @@ mod tests {
             Some(wall("2024-05-06 07:08:10")),
             "read as is, not as UTC shifted by some zone"
         );
-        assert_eq!(wall_to_ns(&Utc, dos_wall_time(dt).unwrap()), Some(ns(1_715_099_290)));
+        assert_eq!(
+            wall_to_ns(&Utc, dos_wall_time(dt).unwrap()),
+            Some(ns(1_714_979_290))
+        );
         let east = FixedOffset::east_opt(3_600).unwrap();
-        assert_eq!(wall_to_ns(&east, dos_wall_time(dt).unwrap()), Some(ns(1_715_095_690)));
+        assert_eq!(
+            wall_to_ns(&east, dos_wall_time(dt).unwrap()),
+            Some(ns(1_714_975_690))
+        );
         let west = FixedOffset::west_opt(5 * 3_600 + 30 * 60).unwrap();
-        assert_eq!(wall_to_ns(&west, dos_wall_time(dt).unwrap()), Some(ns(1_715_119_090)));
-        assert_eq!(dos_wall_time(DateTime::default()), None);
-    }
-
-    #[test]
-    fn impossible_dos_days_do_not_panic() {
-        // April 31 is read as April 30, February 30 as the 29th (2024 is a leap year).
-        assert_eq!(dos_wall_time(dos(2024, 4, 31, 0, 0, 0)), Some(wall("2024-04-30 00:00:00")));
-        assert_eq!(dos_wall_time(dos(2024, 2, 30, 0, 0, 0)), Some(wall("2024-02-29 00:00:00")));
-        assert_eq!(dos_wall_time(dos(2023, 2, 29, 0, 0, 0)), Some(wall("2023-02-28 00:00:00")));
-        // No date at all (what some writers store for "unknown").
-        assert_eq!(dos_wall_time(DateTime::from(0u32)), None);
+        assert_eq!(
+            wall_to_ns(&west, dos_wall_time(dt).unwrap()),
+            Some(ns(1_714_999_090))
+        );
     }
 
     #[test]

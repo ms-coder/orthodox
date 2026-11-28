@@ -44,3 +44,24 @@ pub fn open<'p>(
         | ArchiveFormat::TarZst => tar::open(format, path, passwords, limits, cancel),
     }
 }
+
+/// Windows file time (100 ns units since 1601, UTC) to unix ns; 7z and zip NTFS fields use it.
+fn filetime_to_unix_ns(ft: u64) -> i128 {
+    const EPOCH_DIFF: i128 = 116_444_736_000_000_000; // 1601 -> 1970 in 100 ns units
+    (i128::from(ft) - EPOCH_DIFF) * 100
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_time_converts_to_unix_time() {
+        // 2023-01-01T00:00:00Z, and one second before the unix epoch.
+        assert_eq!(
+            filetime_to_unix_ns(133_170_048_000_000_000),
+            1_672_531_200 * 1_000_000_000
+        );
+        assert_eq!(filetime_to_unix_ns(116_444_735_990_000_000), -1_000_000_000);
+    }
+}
