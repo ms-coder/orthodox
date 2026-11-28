@@ -13,6 +13,7 @@ typing = "command_line"   # command_line | quick_search
 "Ctrl+O" = "app.terminal_toggle"
 "Ctrl+Alt+T" = "app.theme_next"
 "Ctrl+Alt+R" = "app.reload_config"
+"Ctrl+Alt+K" = "app.system_shortcuts"
 "F11" = "window.fullscreen"
 
 [panels]

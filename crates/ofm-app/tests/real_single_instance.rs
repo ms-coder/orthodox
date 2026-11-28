@@ -86,6 +86,8 @@ fn second_instance(first: &Running, bus: &PrivateBus, cwd: &Path, args: &[&OsStr
         .env("GTK_A11Y", "none")
         .env("GSK_RENDERER", "cairo")
         .env_remove("WAYLAND_DISPLAY")
+        .env("GSETTINGS_BACKEND", "memory")
+        .env_remove("XDG_CURRENT_DESKTOP")
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", first.paths.config_dir.parent().unwrap())
         .env("XDG_STATE_HOME", first.paths.state_dir.parent().unwrap())

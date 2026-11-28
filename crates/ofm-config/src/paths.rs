@@ -68,6 +68,14 @@ impl ConfigPaths {
     pub fn session_file(&self) -> PathBuf {
         self.state_dir.join("session.toml")
     }
+    /// `system-shortcuts.toml`: the desktop shortcuts OFM changed, to put them back.
+    pub fn system_shortcuts_backup_file(&self) -> PathBuf {
+        self.state_dir.join("system-shortcuts.toml")
+    }
+    /// `system-shortcuts-asked`: present once the user was asked about desktop shortcuts.
+    pub fn system_shortcuts_asked_file(&self) -> PathBuf {
+        self.state_dir.join("system-shortcuts-asked")
+    }
     /// `history.toml`.
     pub fn history_file(&self) -> PathBuf {
         self.state_dir.join("history.toml")

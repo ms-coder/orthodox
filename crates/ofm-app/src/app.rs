@@ -155,6 +155,9 @@ pub fn run() -> anyhow::Result<ExitCode> {
             let win = MainWindow::new(app, &ctx);
             ctx.start_loading();
             win.present();
+            // Once, on GNOME: offer to free the keys the desktop takes from OFM.
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+            crate::dialogs::system_keys::ask_on_first_start(&ctx, desktop.as_deref());
             *state.borrow_mut() = Some((ctx, win));
         })
     };

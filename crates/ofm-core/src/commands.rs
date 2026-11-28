@@ -26,6 +26,8 @@ pub mod cmd {
     pub const APP_THEME_NEXT: CommandId = CommandId::new("app.theme_next");
     /// Reload configuration.
     pub const APP_RELOAD_CONFIG: CommandId = CommandId::new("app.reload_config");
+    /// System shortcuts.
+    pub const APP_SYSTEM_SHORTCUTS: CommandId = CommandId::new("app.system_shortcuts");
     /// Toggle fullscreen.
     pub const WINDOW_FULLSCREEN: CommandId = CommandId::new("window.fullscreen");
     /// Cursor up.
@@ -318,6 +320,11 @@ pub const ALL: &[CommandInfo] = &[
     CommandInfo {
         id: cmd::APP_RELOAD_CONFIG,
         title: "Reload configuration",
+        context: KeyContext::Global,
+    },
+    CommandInfo {
+        id: cmd::APP_SYSTEM_SHORTCUTS,
+        title: "System shortcuts",
         context: KeyContext::Global,
     },
     CommandInfo {

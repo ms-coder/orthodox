@@ -21,6 +21,13 @@ folders with 100,000 files, memory use).
 - While GNOME's high contrast is on, Far Blue and Commander Light are drawn like Adwaita; the
   chosen theme is kept. The file lists re-measure their rows when GNOME's large text is on
 
+### GNOME shortcuts
+
+- On GNOME, OFM asks once whether to remove the desktop shortcuts that take keys from it, and can
+  restore them (`Ctrl+Alt+K`, Options menu)
+- `[general] inhibit_system_shortcuts` is now off by default, so GNOME no longer shows its
+  permission question
+
 ### Fixed
 
 - `Space` marks files only while the command line is empty and the panels are visible;
@@ -58,7 +65,6 @@ folders with 100,000 files, memory use).
 - One highlighted row in menus and lists: the pointer outlines, it does not look selected
 - Times of files inside zip archives are shown in local time correctly
 - The theme choice is saved for any theme name
-- Shortcuts such as `Alt+F2` are requested from GNOME once the window is on screen
 
 ### Known limitations
 

@@ -38,6 +38,7 @@ hidden files (mc: M-.).
 | `app.terminal_toggle` | global | Show/hide panels (full terminal) | `Ctrl+O` | = | = |
 | `app.theme_next` | global | Next theme | `Ctrl+Alt+T` | = | = |
 | `app.reload_config` | global | Reload configuration | `Ctrl+Alt+R` | = | = |
+| `app.system_shortcuts` | global | System shortcuts | `Ctrl+Alt+K` | = | = |
 | `window.fullscreen` | global | Toggle fullscreen | `F11` | = | = |
 | `panel.cursor_up` | panels | Cursor up | `Up` | = | = |
 | `panel.cursor_down` | panels | Cursor down | `Down` | = | = |

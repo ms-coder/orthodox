@@ -16,6 +16,7 @@ pub mod menu;
 pub mod paths;
 pub mod reload;
 pub mod session;
+pub mod system_keys;
 pub mod theme;
 
 pub use config::Config;
