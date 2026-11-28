@@ -146,10 +146,12 @@ fn dialog_rules(p: &Palette, font: &str, radius: &str) -> String {
             border: 1px solid {border}; box-shadow: none; background-image: none; }}\n\
          dialog.ofm-dialog button label {{ color: {btn_fg}; }}\n\
          dialog.ofm-dialog windowcontrols button {{ background: transparent; color: {fg}; border: none; }}\n\
-         dialog.ofm-dialog button:hover, dialog.ofm-dialog button:focus, \
+         dialog.ofm-dialog button:focus, \
          dialog.ofm-dialog button:checked {{ background: {focus_bg}; color: {focus_fg}; }}\n\
-         dialog.ofm-dialog button:hover label, dialog.ofm-dialog button:focus label, \
+         dialog.ofm-dialog button:focus label, \
          dialog.ofm-dialog button:checked label {{ color: {focus_fg}; }}\n\
+         dialog.ofm-dialog button:hover:not(:focus):not(:checked) {{ \
+            box-shadow: inset 0 0 0 2px {focus_bg}; }}\n\
          dialog.ofm-dialog button.suggested-action, dialog.ofm-dialog button.destructive-action {{ \
             font-weight: bold; }}\n\
          dialog.ofm-dialog checkbutton, dialog.ofm-dialog radiobutton {{ color: {fg}; }}\n\
@@ -157,12 +159,11 @@ fn dialog_rules(p: &Palette, font: &str, radius: &str) -> String {
             border: 1px solid {border}; }}\n\
          dialog.ofm-dialog list, dialog.ofm-dialog listview, dialog.ofm-dialog row, \
          dialog.ofm-dialog .card {{ background: {ebg}; color: {efg}; }}\n\
-         dialog.ofm-dialog row:selected, dialog.ofm-dialog row:hover {{ background: {focus_bg}; \
-            color: {focus_fg}; }}\n\
+         dialog.ofm-dialog row:selected {{ background: {focus_bg}; color: {focus_fg}; }}\n\
+         dialog.ofm-dialog row:hover:not(:selected) {{ box-shadow: inset 0 0 0 2px {focus_bg}; }}\n\
          dialog.ofm-dialog row label {{ color: inherit; }}\n\
          dialog.ofm-dialog row .dim-label {{ color: {row_dim}; }}\n\
-         dialog.ofm-dialog row:selected .dim-label, dialog.ofm-dialog row:hover .dim-label {{ \
-            color: {focus_fg}; }}\n\
+         dialog.ofm-dialog row:selected .dim-label {{ color: {focus_fg}; }}\n\
          dialog.ofm-dialog separator {{ background: {border}; min-height: 1px; }}\n\
          dialog.ofm-dialog .ofm-error {{ color: {err_fg}; background-color: {err_bg}; }}",
         bg = css(&bg),
@@ -274,16 +275,15 @@ pub fn generate(palette: &Palette) -> String {
         ".ofm-menubar {{ {font}background-color: {mbg}; color: {mfg}; }}\n\
          .ofm-menubar menubutton.ofm-menu-title > button {{ {radius}min-height: 0; padding: 2px 10px; border: none; \
             box-shadow: none; background: transparent; color: {mfg}; }}\n\
-         .ofm-menubar menubutton.ofm-menu-title > button:hover, \
          .ofm-menubar menubutton.ofm-menu-title > button:checked {{ background: {sel}; color: {self_}; }}\n\
+         .ofm-menubar menubutton.ofm-menu-title > button:hover:not(:checked) {{ \
+            box-shadow: inset 0 0 0 1px {sel}; }}\n\
          popover.ofm-menu > contents {{ {font}{radius}background-color: {mbg}; color: {mfg}; \
             border: 1px solid {mborder}; padding: 2px; }}\n\
          popover.ofm-menu button.ofm-menu-item {{ {radius}min-height: 0; padding: 2px 8px; border: none; \
             box-shadow: none; background: transparent; color: {mfg}; }}\n\
-         popover.ofm-menu button.ofm-menu-item:hover, popover.ofm-menu button.ofm-menu-item:focus {{ \
-            background: {sel}; color: {self_}; }}\n\
+         popover.ofm-menu button.ofm-menu-item:focus {{ background: {sel}; color: {self_}; }}\n\
          popover.ofm-menu .ofm-menu-accel {{ color: {mdim}; padding-left: 24px; }}\n\
-         popover.ofm-menu button.ofm-menu-item:hover .ofm-menu-accel, \
          popover.ofm-menu button.ofm-menu-item:focus .ofm-menu-accel {{ color: {self_}; }}\n\
          popover.ofm-menu separator {{ background: {mborder}; min-height: 1px; margin: 2px 0; }}",
         mbg = css(&c.menu_bg),
@@ -342,6 +342,30 @@ mod tests {
 
     use super::*;
     use crate::theme::SystemColors;
+
+    #[test]
+    fn hover_never_looks_like_the_selection() {
+        for id in ["far-blue", "commander-light"] {
+            let css = generate(&palette(id));
+            let mut outlines = 0;
+            for rule in css.split('}') {
+                let Some((selector, body)) = rule.split_once('{') else {
+                    continue;
+                };
+                let in_dialog_or_menu = ["ofm-dialog", "ofm-menu"]
+                    .iter()
+                    .any(|c| selector.contains(c));
+                if in_dialog_or_menu && selector.contains(":hover") {
+                    assert!(
+                        !body.contains("background") && body.contains("box-shadow"),
+                        "{id}: hover must only outline: {selector}"
+                    );
+                    outlines += 1;
+                }
+            }
+            assert!(outlines >= 3, "{id}: rows, buttons and menu titles");
+        }
+    }
 
     fn palette(id: &str) -> Palette {
         let theme = Theme::builtin(id).expect("builtin");

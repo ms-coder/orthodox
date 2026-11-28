@@ -184,3 +184,25 @@ fn apply_reloaded(ctx: &Rc<AppContext>, mut r: Reloaded) {
     }
     tracing::info!("configuration reloaded");
 }
+
+/// Make a menu item take the keyboard focus when the pointer moves over it, so a menu has exactly
+/// one highlighted item whether it is driven by mouse or keyboard. A pointer that merely rests
+/// where the menu opens does not count: only an actual movement does.
+fn follow_pointer(button: &gtk::Button) {
+    use gtk::prelude::*;
+    let motion = gtk::EventControllerMotion::new();
+    let last = std::cell::Cell::new(None::<(f64, f64)>);
+    motion.connect_motion(move |controller, x, y| {
+        let moved = last
+            .replace(Some((x, y)))
+            .is_some_and(|prev| prev != (x, y));
+        if moved
+            && let Some(button) = controller.widget()
+            && button.is_sensitive()
+            && !button.has_focus()
+        {
+            button.grab_focus();
+        }
+    });
+    button.add_controller(motion);
+}
