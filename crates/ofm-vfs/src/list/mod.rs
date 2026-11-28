@@ -14,8 +14,9 @@
 
 mod stat;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,42 @@ use crate::error::VfsError;
 use crate::vfs::{Caps, ListEvent, ReadSeek, SpaceInfo, Vfs};
 
 const BATCH: usize = 512;
+
+/// The folder a list is built in and every folder above it, by identity `(dev, ino)`: both as the
+/// path is spelled (a symlinked cwd included) and where the file system really has it. A list row
+/// must never be one of them: "select all, delete" would take the folder with everything in it.
+#[derive(Default)]
+struct Protected(HashSet<(u64, u64)>);
+
+impl Protected {
+    /// Does file I/O (worker threads); `None` protects nothing and does none.
+    fn of(base: Option<&Path>) -> Self {
+        let mut ids = HashSet::new();
+        if let Some(base) = base {
+            let real = std::fs::canonicalize(base).ok();
+            for dir in base
+                .ancestors()
+                .chain(real.iter().flat_map(|r| r.ancestors()))
+            {
+                // Folders and links to folders; a file given as the base is a row like any other.
+                if std::fs::metadata(dir).is_ok_and(|m| m.is_dir())
+                    && let Ok(m) = std::fs::symlink_metadata(dir)
+                {
+                    ids.insert((m.dev(), m.ino()));
+                }
+            }
+        }
+        Protected(ids)
+    }
+
+    /// Whether `path` may be a row: it names an entry (not `x/..` or `/`) that is not protected.
+    fn allows(&self, path: &Path) -> bool {
+        path.file_name().is_some()
+            && (self.0.is_empty()
+                || !std::fs::symlink_metadata(path)
+                    .is_ok_and(|m| self.0.contains(&(m.dev(), m.ino()))))
+    }
+}
 
 /// The content of one list.
 #[derive(Debug, Clone, Default)]
@@ -41,18 +78,24 @@ pub struct PanelList {
 
 impl PanelList {
     /// List from ready rows (search hits already carry metadata). Rows without `real_path` are
-    /// dropped, duplicates (same `real_path`) keep the first, names are set to
-    /// [`display_name`](Self::display_name).
+    /// dropped, as are rows that are `base` or a folder above it (or end in `..`); duplicates
+    /// (same `real_path`) keep the first, names are set to
+    /// [`display_name`](Self::display_name). With a `base` this reads the file system: call it on
+    /// a worker thread.
     pub fn from_entries(
         title: impl Into<String>,
         base: Option<PathBuf>,
         entries: Vec<Entry>,
     ) -> Self {
         let mut seen = std::collections::HashSet::new();
+        let protected = Protected::of(base.as_deref());
         let entries = entries
             .into_iter()
             .filter_map(|mut e| {
                 let real = e.real_path.clone()?;
+                if !protected.allows(&real) {
+                    return None;
+                }
                 seen.insert(real.clone()).then(|| {
                     e.name = Self::display_name(base.as_deref(), &real);
                     e
@@ -71,6 +114,8 @@ impl PanelList {
     /// Duplicates (same path) keep the first occurrence, input order is preserved. Checks
     /// `cancel` between paths. A path with `..` is stored as the real path the file system
     /// resolves it to ([`resolve_dotdot`]), so that no later step can read the `..` differently.
+    /// A path ending in `..`, and one that is `base` or a folder above it however it is spelled,
+    /// is never a row: it is ignored (and counted) like a missing one.
     pub fn from_paths(
         title: impl Into<String>,
         base: Option<PathBuf>,
@@ -83,11 +128,21 @@ impl PanelList {
         let mut seen = std::collections::HashSet::with_capacity(paths.len());
         let mut entries = Vec::with_capacity(paths.len());
         let mut ignored = 0usize;
+        let protected = Protected::of(base.as_deref());
         for path in paths {
             if cancel.is_cancelled() {
                 return Err(VfsError::Cancelled);
             }
+            // Checked before resolving: `x/..` must not turn into an ordinary-looking folder.
+            if path.file_name().is_none() {
+                ignored += 1;
+                continue;
+            }
             let path = resolve_dotdot(&path);
+            if !protected.allows(&path) {
+                ignored += 1;
+                continue;
+            }
             if !seen.insert(path.clone()) {
                 continue; // duplicate: keep the first occurrence
             }

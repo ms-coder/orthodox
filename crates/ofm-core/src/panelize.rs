@@ -398,7 +398,9 @@ impl<'a> PathParser<'a> {
 }
 
 /// One output item (delimiter already stripped) to a path: drop a trailing `\r` in newline mode,
-/// skip empty items, join relative items to `cwd`, drop `.` components. Bytes, not `String`.
+/// skip empty items and items made of `.`/`..` only (`ls -a`, `find .`: the folder itself or one
+/// above it, never a row to act on), join relative items to `cwd`, drop `.` components. Bytes, not
+/// `String`.
 fn item_to_path(cwd: &Path, delim: Delimiter, item: &[u8]) -> Option<PathBuf> {
     let item = match (delim, item.last()) {
         (Delimiter::Newline, Some(b'\r')) => &item[..item.len() - 1],
@@ -408,6 +410,11 @@ fn item_to_path(cwd: &Path, delim: Delimiter, item: &[u8]) -> Option<PathBuf> {
         return None;
     }
     let p = Path::new(OsStr::from_bytes(item));
+    if p.components()
+        .all(|c| matches!(c, Component::CurDir | Component::ParentDir))
+    {
+        return None;
+    }
     let joined = if p.is_absolute() {
         p.to_owned()
     } else {

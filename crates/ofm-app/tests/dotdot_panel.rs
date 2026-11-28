@@ -53,6 +53,15 @@ fn a_panel_opened_through_dotdot_works_on_the_folder_it_shows() {
             .all(|l| !l.local_path().is_some_and(has_dotdot))
     );
 
+    // A reload while the `..` path is still being resolved does not drop the navigation.
+    panel.load(Location::Local(work.clone()), LoadOpts::default());
+    settle(&fx.ctx);
+    panel.load(Location::Local(work.join("link/..")), LoadOpts::default());
+    panel.reload();
+    panel.reload_and_focus("a".into());
+    settle(&fx.ctx);
+    assert_eq!(panel.location(), Location::Local(proj.clone()));
+
     // Shift+F6 a -> b.
     pump_until("a listed", || {
         tab.mutate(|m| m.set_cursor_name("a".as_ref()))

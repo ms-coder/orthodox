@@ -135,6 +135,8 @@ pub struct PanelController {
     watch: RefCell<Option<WatchState>>,
     watch_epoch: Cell<u64>,
     geometry: Cell<ViewGeometry>,
+    /// A `..` directory is being resolved: a navigation that reloads must not cancel.
+    resolving: Cell<bool>,
     locked: Cell<bool>,
     /// Back/forward history of this tab (F07). T2.3 drives it.
     pub history: RefCell<NavHistory>,
@@ -171,6 +173,7 @@ impl PanelController {
             watch: RefCell::new(None),
             watch_epoch: Cell::new(0),
             geometry: Cell::new(ViewGeometry::default()),
+            resolving: Cell::new(false),
             locked: Cell::new(false),
             history: RefCell::new(history),
             changed: Signal::new(),
@@ -256,8 +259,12 @@ impl PanelController {
     }
 
     // ---- loading ------------------------------------------------------------------------------
-    /// Re-list the current location, keeping selection and cursor name.
+    /// Re-list the current location, keeping selection and cursor name. Nothing to do while a
+    /// navigation is being resolved: it lists afresh, and re-listing the old folder would drop it.
     pub fn reload(self: &Rc<Self>) {
+        if self.resolving.get() {
+            return;
+        }
         let loc = self.location();
         let cursor = self.model().cursor_entry().map(|e| e.name.clone());
         self.load(
@@ -275,6 +282,9 @@ impl PanelController {
     /// locations the watcher does not cover. For local directories prefer
     /// [`focus_name`](Self::focus_name): the watcher already delivers the change.
     pub fn reload_and_focus(self: &Rc<Self>, name: OsString) {
+        if self.resolving.get() {
+            return; // `name` belongs to the folder being left
+        }
         let loc = self.location();
         self.load(
             loc,
@@ -325,6 +335,7 @@ impl PanelController {
         self.cancel.borrow().cancel();
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
+        self.resolving.set(true);
         self.set_state(LoadState::Loading);
         let rx = wiring::run_on_pool(&self.services.pool, move |tx| {
             let _ = tx.send_blocking(resolve_dotdot(&path));
@@ -349,6 +360,7 @@ impl PanelController {
                     && this.generation.get() == generation
                     && this.state() == LoadState::Loading
                 {
+                    this.resolving.set(false);
                     this.set_state(LoadState::Failed(tr("listing aborted").to_owned()));
                 }
             },
@@ -356,6 +368,7 @@ impl PanelController {
     }
 
     fn load_as_is(self: &Rc<Self>, loc: Location, opts: LoadOpts) {
+        self.resolving.set(false);
         self.cancel.borrow().cancel();
         let token = CancelToken::new();
         *self.cancel.borrow_mut() = token.clone();
@@ -421,6 +434,7 @@ impl PanelController {
 
     /// Cancel a running listing (Esc during loading) and drop its pending events.
     pub fn cancel_load(&self) {
+        self.resolving.set(false);
         self.cancel.borrow().cancel();
         self.generation.set(self.generation.get() + 1);
         if self.state() == LoadState::Loading {
@@ -651,6 +665,9 @@ impl PanelController {
 
     /// The watched directory vanished: go to the nearest existing ancestor.
     fn on_dir_gone(self: &Rc<Self>) {
+        if self.resolving.get() {
+            return; // already leaving
+        }
         let Some(gone) = self.location().local_path().map(PathBuf::from) else {
             return;
         };
