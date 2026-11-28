@@ -773,7 +773,9 @@ mod tests {
         }
         // Relative destinations are relative to the archive's folder; blank is refused.
         let spec = build_extract(&input(&names, "../o", &pw)).unwrap();
-        assert!(matches!(spec, JobSpec::Extract { dest_dir, .. } if dest_dir == Path::new("/o")));
+        assert!(
+            matches!(spec, JobSpec::Extract { dest_dir, .. } if dest_dir == Path::new("/data/../o"))
+        );
         assert!(build_extract(&input(&names, "  ", &pw)).is_err());
         assert!(build_extract(&input(&[], "/x", &pw)).is_err());
         let mut silent = input(&names, "/x", &pw);

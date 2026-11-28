@@ -53,8 +53,8 @@ pub fn split_word_before(text: &str, cursor: usize) -> WordAtCursor<'_> {
 
 /// Resolve the directory part of a word: `~`/`~/…` against `home`, absolute as-is, relative
 /// against the active panel's directory (for non-local panels there is none — `/` is used, a
-/// harmless stand-in that keeps completion usable). Lexical `.`/`..` cleanup included
-/// ([`goto::resolve_input`]); no file system access happens here.
+/// harmless stand-in that keeps completion usable). `..` stays for the file system
+/// to resolve, as it will for the command ([`goto::resolve_input`]); no file system access here.
 pub fn completion_dir(dir_frag: &str, panel: &Location, home: &std::path::Path) -> PathBuf {
     let base = match panel {
         Location::Local(p) => p.clone(),
@@ -146,7 +146,7 @@ mod tests {
         );
         assert_eq!(
             completion_dir("../sib/", &panel, home),
-            PathBuf::from("/work/sib")
+            PathBuf::from("/work/proj/../sib")
         );
         assert_eq!(completion_dir("~", &panel, home), PathBuf::from("/home/u"));
         assert_eq!(
