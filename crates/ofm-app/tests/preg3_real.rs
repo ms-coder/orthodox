@@ -134,6 +134,25 @@ fn menu_bar_switches_closes_and_runs_with_real_keys() {
     );
     std::thread::sleep(Duration::from_millis(400));
     save(&s, "preg3-menubar-right");
+    // The pointer moves the one highlight (no second one): hover the fourth entry, move the
+    // pointer away, and three Ups lead back to exactly the screen with the first entry selected.
+    let first = s.shot();
+    s.x("xdotool", &["mousemove", "200", "99"]);
+    s.x("xdotool", &["mousemove", "204", "99"]);
+    assert!(
+        wait_until(Duration::from_secs(10), || diff(&first, &s.shot()) > 2000),
+        "the highlight did not follow the pointer"
+    );
+    save(&s, "preg3-menubar-hover");
+    s.x("xdotool", &["mousemove", "1100", "700"]);
+    std::thread::sleep(Duration::from_millis(300));
+    s.keys(&["Up", "Up", "Up"]);
+    // The thin focus ring GTK draws on a freshly opened menu may be gone by now (about 2700
+    // pixels, so under 4000); a wrong or a second highlighted row is over 6000.
+    assert!(
+        wait_until(Duration::from_secs(10), || diff(&first, &s.shot()) < 4000),
+        "keyboard did not continue from the hovered entry, or a second highlight remains"
+    );
     s.keys(&["Left"]);
     assert!(
         wait_until(Duration::from_secs(10), || diff(&files, &s.shot()) < 50),
