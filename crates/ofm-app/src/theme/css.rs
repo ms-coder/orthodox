@@ -308,7 +308,19 @@ pub fn generate(palette: &Palette) -> String {
         css(&c.progress_bar),
         css(&c.progress_trough),
     );
-    s.push_str(&dialog_rules(palette, &font, radius));
+    let dialogs = dialog_rules(palette, &font, radius);
+    // The Find window is a toplevel of its own but belongs to the dialogs' look.
+    s.push_str(&dialogs.replace("dialog.ofm-dialog", "window.ofm-window.ofm-find"));
+    if let Some(bg) = palette.resolve(&palette.theme.colors.dialog.bg)
+        && !dialogs.is_empty()
+    {
+        let _ = writeln!(
+            s,
+            "window.ofm-window.ofm-find {{ background-color: {}; }}",
+            css(&bg)
+        );
+    }
+    s.push_str(&dialogs);
     if !retro.rounded_corners {
         s.push_str(
             "window.ofm-window button, window.ofm-window entry, window.ofm-window popover > contents, \

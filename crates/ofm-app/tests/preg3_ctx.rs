@@ -111,11 +111,12 @@ fn help_and_preferences(fx: &Fixture) {
     };
     let shows = |needle: &str| rows().iter().any(|(t, v)| *v && t.contains(needle));
     assert!(shows("panels.sortt"), "config warnings are listed in Help");
-    assert!(shows("file.copy") && shows("F5"));
+    assert!(shows("Copy \u{2014} ") && shows("F5"));
+    assert!(!shows("file.copy"), "raw command ids are not row text");
     let search: gtk::SearchEntry = fx.find("ofm-help-search").downcast().unwrap();
     search.set_text("file.mkdir");
-    pump_until("help filtered", || !shows("file.copy"));
-    assert!(shows("file.mkdir"));
+    pump_until("help filtered", || !shows("Copy \u{2014} "));
+    assert!(shows("Make directory"));
     fx.run(cmd::DIALOG_CANCEL);
     pump_until("help closed", || fx.modal_depth() == 0);
     pump_for(300);
