@@ -7,6 +7,7 @@ pub mod dnd;
 pub mod editor;
 pub mod newfile;
 pub mod open;
+pub mod system_keys;
 pub mod transfer;
 
 use std::path::Path;

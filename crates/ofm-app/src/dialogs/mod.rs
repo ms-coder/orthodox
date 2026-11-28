@@ -22,6 +22,7 @@ pub mod mkdir;
 pub mod password;
 pub mod preferences;
 pub mod properties;
+pub mod system_keys;
 pub mod usermenu_input;
 pub mod usermenu_menu;
 pub mod usermenu_trust;
@@ -35,6 +36,7 @@ use crate::dispatch::CommandRegistry;
 pub fn install_commands(reg: &mut CommandRegistry) {
     mask::install_commands(reg);
     hotlist::install_commands(reg);
+    system_keys::install_commands(reg);
 }
 
 /// Create dialog state (mask history, hotlist, config warnings) in `ctx.ext`.
@@ -42,4 +44,5 @@ pub fn install_state(ctx: &Rc<AppContext>) {
     mask::install_state(ctx);
     hotlist::install_state(ctx);
     preferences::install_state(ctx);
+    system_keys::install_state(ctx);
 }
