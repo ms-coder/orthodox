@@ -475,7 +475,13 @@ impl Config {
         let mut out = doc.to_string();
         if crlf {
             // toml_edit keeps existing line endings but emits bare LF for what it adds.
-            out = out.replace("\r\n", "\n").replace('\n', "\r\n");
+            let converted = out.replace("\r\n", "\n").replace('\n', "\r\n");
+            // The conversion also reaches into multi-line strings: if that would change any
+            // value, keep the mixed line endings instead.
+            let data = |s: &str| toml::from_str::<toml::Table>(s).ok();
+            if data(&converted) == data(&out) {
+                out = converted;
+            }
         }
         io::atomic_write(&file, &format!("{bom}{out}"))
     }
@@ -498,35 +504,41 @@ fn dominant_crlf(text: &str) -> bool {
 
 /// Set `theme.name` in `doc`, editing whichever shape the `theme` key already has.
 fn set_theme_name(doc: &mut toml_edit::DocumentMut, name: &str) -> Result<(), String> {
+    use toml_writer::ToTomlValue as _;
+    // Always a single-line string: a multi-line one (the library's choice for names with a
+    // newline) would be altered by the CRLF conversion.
+    let new = toml_writer::TomlStringBuilder::new(name)
+        .as_basic()
+        .to_toml_value()
+        .parse::<toml_edit::Value>()
+        .map_err(|e| e.to_string())?;
     let root = doc.as_table_mut();
     match root.get_mut("theme") {
         None => {
             let mut t = toml_edit::Table::new();
-            t["name"] = toml_edit::value(name);
+            t["name"] = toml_edit::Item::Value(new);
             root.insert("theme", toml_edit::Item::Table(t));
         }
         Some(item) => {
             if let Some(t) = item.as_table_mut() {
                 match t.get_mut("name") {
-                    Some(n) => replace_keep_decor(n, name),
-                    None => t["name"] = toml_edit::value(name),
+                    Some(toml_edit::Item::Value(v)) => replace_keep_decor(v, new),
+                    // Replacing a sub-table would drop the user's keys.
+                    Some(_) => return Err("`theme.name` is a table, not a string".into()),
+                    None => t["name"] = toml_edit::Item::Value(new),
                 }
             } else if let Some(t) = item.as_inline_table_mut() {
                 match t.get_mut("name") {
-                    Some(v) => {
-                        let mut nv = toml_edit::Value::from(name);
-                        *nv.decor_mut() = v.decor().clone();
-                        *v = nv;
-                    }
+                    Some(v) => replace_keep_decor(v, new),
                     None => {
-                        t.insert("name", toml_edit::Value::from(name));
+                        t.insert("name", new);
                     }
                 }
             } else if let Some(v) = item.as_value() {
                 // `theme = "x"` (or another scalar): nothing else to keep. Same position.
                 let decor = v.decor().clone();
                 let mut t = toml_edit::InlineTable::new();
-                t.insert("name", toml_edit::Value::from(name));
+                t.insert("name", new);
                 *t.decor_mut() = decor;
                 *item = toml_edit::Item::Value(toml_edit::Value::InlineTable(t));
             } else {
@@ -537,16 +549,10 @@ fn set_theme_name(doc: &mut toml_edit::DocumentMut, name: &str) -> Result<(), St
     Ok(())
 }
 
-/// Replace the value of `item` with the string `name`, keeping its decor (comments, spacing).
-fn replace_keep_decor(item: &mut toml_edit::Item, name: &str) {
-    match item.as_value_mut() {
-        Some(value) => {
-            let mut new_value = toml_edit::Value::from(name);
-            *new_value.decor_mut() = value.decor().clone();
-            *value = new_value;
-        }
-        None => *item = toml_edit::value(name),
-    }
+/// Replace `value` with `new`, keeping its decor (comments, spacing).
+fn replace_keep_decor(value: &mut toml_edit::Value, mut new: toml_edit::Value) {
+    *new.decor_mut() = value.decor().clone();
+    *value = new;
 }
 
 #[cfg(test)]
@@ -799,6 +805,31 @@ mod tests {
             assert!(Config::save_theme_choice(&p, "z").is_err(), "{bad:?}");
             assert_eq!(save_theme_read(&p), bad);
         }
+    }
+
+    #[test]
+    fn save_theme_choice_stores_any_name_in_crlf_files() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(&d);
+        // A multi-line string with a bare LF in an otherwise CRLF file must keep its value.
+        let original = "# c\r\n\r\ntheme.name = \"x\"\r\n[panels]\r\nsort = \"\"\"a\nb\"\"\"\r\n";
+        for name in ["'\u{e9}\na", "a\r\nb\r", "\"\"\"''\u{27}\\\n"] {
+            io::atomic_write(&p.config_file(), original).unwrap();
+            Config::save_theme_choice(&p, name).unwrap();
+            let t: toml::Table = toml::from_str(&save_theme_read(&p)).unwrap();
+            assert_eq!(t["theme"]["name"].as_str(), Some(name));
+            assert_eq!(t["panels"]["sort"].as_str(), Some("a\nb"));
+        }
+    }
+
+    #[test]
+    fn save_theme_choice_refuses_to_replace_a_name_table() {
+        let d = tempfile::tempdir().unwrap();
+        let p = paths(&d);
+        let original = "[theme.name]\nkeep = 1 # mine\n";
+        io::atomic_write(&p.config_file(), original).unwrap();
+        assert!(Config::save_theme_choice(&p, "adwaita").is_err());
+        assert_eq!(save_theme_read(&p), original);
     }
 
     #[test]

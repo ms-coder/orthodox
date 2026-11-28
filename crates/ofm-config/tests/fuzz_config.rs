@@ -295,6 +295,10 @@ fn fuzz_config() {
             6,
         );
         let saved = Config::save_theme_choice(&d.paths, &name);
+        if saved.is_err() {
+            let now = std::fs::read(&file).unwrap();
+            assert_eq!(now, input, "a refused save changed the file: {saved:?}");
+        }
         if saved.is_ok() && !broken && std::str::from_utf8(input).is_ok() {
             let (after, w) = Config::load_with_warnings(&d.paths);
             assert_eq!(
