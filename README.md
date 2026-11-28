@@ -3,13 +3,13 @@
 A keyboard-first, two-panel file manager for Ubuntu GNOME, in the tradition of Norton Commander,
 Far Manager, Midnight Commander and Total Commander. Written in Rust with GTK 4 and libadwaita.
 
-Status: pre-release (0.1.0). Try it on copies of your data first.
+Status: release candidate. Try it on copies of your data first.
 
 ## Features
 
 - Two panels with tabs, brief, full and custom views, selection by mask, quick search
 - Command line and embedded terminal that follow the active panel
-- Copy, move, delete (to Trash) and links as background jobs, with conflict handling
+- Copy, move, delete (to Trash), archive extraction and links as background jobs, with conflict handling
 - Viewer with encodings and hex mode, quick view, external editor
 - Find files, result panels, read-only archives (zip, tar, 7z), folder compare
 - User menu, batch rename, rebindable keys (Far, Total Commander, mc), themes
