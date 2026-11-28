@@ -19,10 +19,15 @@ Contents: [Concepts](#concepts) | [Everyday tasks](#everyday-tasks) | [Themes](#
 ### Cursor and selection
 
 - The **cursor** is the highlighted row.
-- The **selection** is the set of marked files. `Ins` or `Space` marks a file and moves down
-  (`Space` types a space instead once the command line has text).
+- The **selection** is the set of marked files. `Ins` or `Space` marks a file and moves down.
+  `Space` types a space instead when the command line has text or the panels are hidden.
+- `Shift` with `Up`, `Down`, `PgUp`, `PgDn`, `Home` and `End` extends the selection.
+  `Shift+Left` and `Shift+Right` extend it by one column. Like `Left` and `Right`, they do
+  nothing in a view with one column.
 - A command works on the selection. Without a selection it works on the cursor file.
-- Select by mask: `Ctrl+=` or keypad `+` (Total Commander keys: `Alt+M`); deselect: `Ctrl+-` or keypad `-`. Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
+- Select by mask: `Ctrl+=` or keypad `+` (Total Commander keys: `Alt+M`); deselect: `Ctrl+-` or
+  keypad `-` (Total Commander keys: `Alt+Shift+M`). Examples: `*.txt`, `*.{jpg,png}`, `!*.tmp`.
+  The mask dialog selects files only by default; clear *Files only* to select folders too.
 
 ### Command line and terminal
 
@@ -51,6 +56,7 @@ ofm [LEFT_DIR [RIGHT_DIR]]
 
 Without folders, OFM restores your last session: tabs, folders, cursor, views and window size.
 With folders, it shows these instead of the stored ones.
+A stored folder that no longer exists opens at the nearest one that does.
 If OFM is already running, a second `ofm` shows the existing window. Folders you name open there:
 the first in the active panel, the second in the other one. A locked tab stays as it is and the
 folder opens in a new tab. You can also open a folder with OFM from other applications.
@@ -64,7 +70,7 @@ folder opens in a new tab. You can also open a folder with OFM from other applic
 | `Shift+F6` | Rename in place |
 | `F7` | Make a folder |
 | `F8` or `Del` | Move to Trash |
-| `Shift+Del` | Delete permanently |
+| `Shift+F8` or `Shift+Del` | Delete permanently |
 | `Alt+F6` | Make a symbolic or hard link |
 | `Alt+Enter` | Properties: permissions and owner |
 
@@ -85,15 +91,18 @@ Keep the number and order of the lines. `Ctrl+Alt+Z` (or **Files > Undo last bat
 
 ### View and edit
 
-- `F3` opens the viewer. In it: `F2` wrap, `F4` hex, `F7` search, `Shift+F7` next, `F8` encoding,
-  `Alt+F8` go to line or offset, `Esc` close.
+- `F3` opens the viewer. In it: `F2` wrap, `F4` hex, `F7` search (text, hex bytes or regular
+  expression), `Shift+F7` next, `Alt+F7` previous, `F8` encoding, `Alt+F8` go to line or offset,
+  `Esc` close.
 - Encodings: UTF-8, UTF-16, CP1251, CP866, KOI8-R, Latin-1.
 - `F3` on a folder calculates its size.
+- Inside an archive, `Enter`, `F3` and `F4` show a file read-only in the viewer. `F4` does not
+  start an editor.
 - `Ctrl+Q` shows a quick view of the cursor file in the other panel.
 - `F4` edits, `Shift+F4` creates a new file. OFM uses the editor from `config.toml`, else `$VISUAL`,
   else `$EDITOR`, else GNOME Text Editor. Terminal editors run in the built-in terminal.
 - `Enter` opens a file with its default application. A script or program with the execute bit runs
-  in the terminal.
+  in the terminal; its output stays there until you press `Enter`.
 
 ### Find files
 
@@ -107,8 +116,10 @@ copy, move and delete work on them. `Backspace` goes back.
 ### Archives
 
 Press `Enter` on a zip, tar, tar.gz, tar.bz2, tar.xz, tar.zst or 7z file to look inside.
-Archives are read-only. `F5` extracts. OFM asks for a password when needed.
-Cancelling the password prompt extracts nothing.
+Archives are read-only. `F5` extracts, and so does `F6` (nothing is removed from the archive).
+OFM asks for a password when needed. Cancelling the password prompt extracts nothing.
+tar archives that are compressed in several streams (as `pbzip2` and `pzstd` write them) open
+completely. Quick view (`Ctrl+Q`) shows the first 1 MiB of a text file and images up to 8 MiB.
 
 ### Compare folders
 
@@ -160,7 +171,7 @@ A rule can set `fg`, `bg`, `bold` and `icon`. If a rule has both `attr` and `mas
 
 `icon` is the name of an icon in your icon theme, not a file path.
 If any rule of a theme names an icon, every row gets an icon. Rows without a rule icon get a folder or
-a plain file icon. Commander Light has icons. Far Blue is text only.
+a plain file icon. Commander Light and Adwaita have icons. Far Blue is text only.
 
 ## User menu
 
@@ -219,6 +230,9 @@ A mistake in a file does not stop OFM: it uses defaults and tells you.
 Common settings:
 
 ```toml
+[general]
+inhibit_system_shortcuts = true  # ask the desktop for Alt+F2 and similar keys while OFM has the focus
+
 [keymap]
 preset = "far"          # far, tc or mc
 
@@ -257,16 +271,53 @@ The command IDs are in the last column of the tables below.
 
 ## Known limitations
 
-- Archives cannot be created or changed.
-- `F3` and `F4` on a file inside an archive stop at 64 MiB. Extract larger files with `F5`.
-- Extraction, delete and permission changes need `/proc` to be mounted.
+Files, folders and the terminal:
+
+- Hard links among copied files become separate copies. Sockets, pipes and device files are skipped.
 - Batch rename undo matches names, not files. If you delete a renamed file and create a new one
   with the same name, undo renames the new one. Nothing is overwritten.
-- A crash or power loss can leave hidden temporary files named `.NAME.ofm-part-...`.
-  OFM never removes them. Find them with the mask `.*.ofm-part-*` and delete them yourself.
-- Hard links among copied files become separate copies. Sockets, pipes and device files are skipped.
-- The viewer cannot select or copy text, and ignores case only for ASCII letters when searching.
-- GNOME may take keys such as `Alt+F2` before OFM sees them.
+- Extraction, permanent deletion, changes to permissions or owner, and moves that copy a folder
+  need `/proc` to be mounted.
+- A crash, a power loss or a job that does not stop within 15 seconds after you quit can leave
+  hidden temporary files named `.NAME.ofm-part-...`. OFM never removes them.
+  Find them with the mask `.*.ofm-part-*` and delete them yourself.
+- When two items of one copy would get the same name in the target (for example with the mask
+  `*.bak`), OFM asks what to do, but the dialog says "The source and the destination are the
+  same file".
+- Select by mask ignores case for ASCII letters only. A literal `*`, `?`, `[`, `{` or `;` in a
+  name cannot be matched.
+- The size of a folder includes every file system mounted inside it: `F3` on `/` also counts
+  `/proc` and `/sys`. It runs as a job, so you can cancel it in the jobs view.
+- A command run from the command line goes to the shell even when you had already typed part of
+  a line in the terminal yourself.
+- The folder sync between the terminal and the panel trusts what the shell reports. A program
+  that prints such a report itself (for example `cat` of a crafted file) sends the panel to
+  another folder.
+
+Archives:
+
+- Archives cannot be created or changed.
+- `F3` and `F4` on a file inside an archive work up to 64 MiB. Larger files are refused:
+  extract them with `F5`.
+- An archive with more than 500 000 entries, or with paths deeper than 256 folders, is not opened.
+- OFM does not check an archive before it extracts. When it finds damage in a compressed tar
+  (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), it reports it as a corrupt archive, but the
+  files extracted before that stay on disk and may be wrong.
+- A `.tar.zst` without a frame checksum cannot reveal such damage.
+- A file made of two joined tar archives (`cat a.tar.gz b.tar.gz`) shows only the first archive.
+- When extracting, a symbolic link whose target leads outside of the destination folder is
+  skipped. Devices, pipes and sockets are not created.
+
+Viewer and desktop:
+
+- The viewer cannot select or copy text.
+- The viewer search ignores case for ASCII letters only (regular expressions excepted).
+  Text that the file's encoding cannot represent is never found. A regular-expression match
+  longer than 64 KiB that crosses a 1 MiB boundary of the file can be missed.
+- GNOME owns keys such as `Alt+F2`. OFM asks for them while its window has the focus; the
+  desktop may ask you once, and `Super+Esc` gives them back. With
+  `[general] inhibit_system_shortcuts = false`, or on a desktop without this feature,
+  OFM does not get them.
 - The interface is in English only.
 - `mc` key sequences such as `Ctrl+X Q` do not exist; those actions use single keys.
 
