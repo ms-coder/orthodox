@@ -20,6 +20,7 @@ libc = "0.2"
 # Already in the dependency tree (parser behind `toml`); used directly for
 # order-preserving keymap parsing and in-place edits that keep comments.
 toml_edit = "0.25"
+toml_writer = "1"
 notify = "8"
 
 [dev-dependencies]
