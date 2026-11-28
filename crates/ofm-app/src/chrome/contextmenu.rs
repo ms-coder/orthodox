@@ -297,6 +297,7 @@ fn build_row(ctx: &Rc<AppContext>, popover: &gtk::Popover, cmd: CommandId) -> Ro
     button.set_child(Some(&content));
     button.set_has_frame(false);
     button.add_css_class("ofm-menu-item");
+    super::follow_pointer(&button);
     button.update_property(&[gtk::accessible::Property::Label(title)]);
     {
         let popover = popover.clone();
