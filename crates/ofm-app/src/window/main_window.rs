@@ -103,21 +103,34 @@ impl MainWindow {
 /// Ask the compositor to send us its own shortcuts while this window has the focus (Wayland
 /// keyboard-shortcuts-inhibit; on GNOME Alt+F2 would otherwise open the shell's "Enter a Command"
 /// box and Alt+F7/F8/F10 move, resize and maximize windows instead of reaching the keymap). The
-/// compositor may ask the user once; Super+Esc restores the shortcuts. A no-op where unsupported.
+/// compositor may ask the user; Super+Esc restores the shortcuts. A no-op where unsupported.
+///
+/// Asked once, and only when the window is on screen and focused: GNOME opens its permission
+/// question on the window, so a request made earlier (at realize) is lost.
 fn request_shortcut_inhibit(window: &adw::ApplicationWindow) {
-    let ask = |w: &adw::ApplicationWindow| {
-        if let Some(top) = w
+    let asked = std::cell::Cell::new(false);
+    let ask = move |w: &adw::ApplicationWindow| {
+        if asked.get() || !w.is_mapped() || !w.is_active() {
+            return;
+        }
+        let Some(top) = w
             .surface()
             .and_then(|s| s.downcast::<gtk::gdk::Toplevel>().ok())
-        {
-            top.inhibit_system_shortcuts(None::<&gtk::gdk::Event>);
-        }
+        else {
+            return;
+        };
+        asked.set(true);
+        top.connect_shortcuts_inhibited_notify(|top| {
+            tracing::info!(
+                granted = top.is_shortcuts_inhibited(),
+                "system shortcuts handed to OFM"
+            );
+        });
+        tracing::info!("asking the desktop to pass its shortcuts to OFM");
+        top.inhibit_system_shortcuts(None::<&gtk::gdk::Event>);
     };
-    if window.is_realized() {
-        ask(window);
-    } else {
-        window.connect_realize(ask);
-    }
+    ask(window);
+    window.connect_is_active_notify(ask);
 }
 
 /// Window-level UI after construction: restored size, split ratio, one-panel mode, live theme
