@@ -11,6 +11,8 @@ fn ofm(args: &[&str]) -> std::process::Output {
         // No display at all: even the default of the parent session must not leak in.
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
+        .env("GSETTINGS_BACKEND", "memory")
+        .env_remove("XDG_CURRENT_DESKTOP")
         .env_remove("GDK_BACKEND")
         .output()
         .unwrap()

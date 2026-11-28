@@ -257,6 +257,9 @@ impl Running {
             .env("GSK_RENDERER", "cairo")
             .env("NO_AT_BRIDGE", "1")
             .env_remove("WAYLAND_DISPLAY")
+            // Never the user's real desktop settings.
+            .env("GSETTINGS_BACKEND", "memory")
+            .env_remove("XDG_CURRENT_DESKTOP")
             .env("XDG_CONFIG_HOME", &config_home)
             .env("XDG_STATE_HOME", &state_home)
             .env("XDG_DATA_HOME", xdg.path().join("data"))

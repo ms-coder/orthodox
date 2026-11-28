@@ -23,6 +23,7 @@ pub mod panel;
 pub mod panelize;
 pub mod paths;
 pub mod responder;
+pub mod system_keys;
 
 pub use cancel::CancelToken;
 pub use command::{CommandId, CommandInfo, KeyContext};

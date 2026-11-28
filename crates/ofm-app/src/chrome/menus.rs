@@ -134,6 +134,7 @@ pub const MENUS: &[MenuDef] = &[
             Cmd(cmd::APP_PREFERENCES),
             Cmd(cmd::APP_THEME_NEXT),
             Cmd(cmd::APP_RELOAD_CONFIG),
+            Cmd(cmd::APP_SYSTEM_SHORTCUTS),
             Cmd(cmd::WINDOW_FULLSCREEN),
             Sep,
             Cmd(cmd::APP_HELP),

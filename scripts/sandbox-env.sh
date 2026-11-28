@@ -9,4 +9,7 @@ export HOME="$OFM_SANDBOX_HOME"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 unset $(env | sed -nE 's/^([A-Za-z0-9_]*(API_KEY|AUTH_TOKEN|_TOKEN|_SECRET))=.*/\1/p')
 unset WAYLAND_DISPLAY
+# Never the real desktop settings: GSettings lives in memory, and no "GNOME" desktop to ask about.
+export GSETTINGS_BACKEND=memory
+unset XDG_CURRENT_DESKTOP
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
