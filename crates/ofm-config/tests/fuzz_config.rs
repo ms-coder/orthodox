@@ -99,23 +99,40 @@ const DICT: &[&[u8]] = &[
     b"path = \"%GG%2\"\n",
 ];
 
-/// Hostile structure no mutator would reach: very deep nesting and long runs.
-fn hostile() -> Vec<Vec<u8>> {
-    vec![
-        format!("a = {}", "[".repeat(100_000)).into_bytes(),
-        format!("a = {}", "{ b = ".repeat(50_000)).into_bytes(),
-        format!("a = {}1{}", "[".repeat(200), "]".repeat(200)).into_bytes(),
-        format!("{}a = 1", "a.".repeat(20_000)).into_bytes(),
-        format!("[{}a]\n", "a.".repeat(20_000)).into_bytes(),
-        "[[item]]\n".repeat(5_000).into_bytes(),
-        "[[highlight]]\n".repeat(5_000).into_bytes(),
+/// True for the long, time-based run (`OFM_FUZZ_SECS` set); false for the quick default run.
+fn long_run() -> bool {
+    std::env::var_os("OFM_FUZZ_SECS").is_some()
+}
+
+/// How much the quick run shrinks the [`hostile`] structures by. They exist to hit the limits of
+/// the parsers (TOML nesting depth 128, brace expansion budget 64, ...), which a hundredth of the
+/// size hits just the same — a debug build needs about 0.5 ms per KB and file, so the full sizes
+/// alone would take the quick run from seconds to the better part of a minute.
+const QUICK_HOSTILE_SHRINK: usize = 100;
+
+/// Hostile structure no mutator would reach: very deep nesting and long runs. Sizes are divided
+/// by `shrink` (1 in the long run); the 200-deep array stays as it is (it is tiny).
+fn hostile(shrink: usize) -> Vec<Vec<u8>> {
+    let n = |count: usize| count / shrink;
+    [
+        format!("a = {}", "[".repeat(n(100_000))),
+        format!("a = {}", "{ b = ".repeat(n(50_000))),
+        format!("a = {}1{}", "[".repeat(200), "]".repeat(200)),
+        format!("{}a = 1", "a.".repeat(n(20_000))),
+        format!("[{}a]\n", "a.".repeat(n(20_000))),
+        "[[item]]\n".repeat(n(5_000)),
+        "[[highlight]]\n".repeat(n(5_000)),
     ]
+    .into_iter()
+    .map(String::into_bytes)
+    .collect()
 }
 
 fn seeds(valid: &[&str]) -> Vec<Vec<u8>> {
+    let shrink = if long_run() { 1 } else { QUICK_HOSTILE_SHRINK };
     let mut out: Vec<Vec<u8>> = valid.iter().map(|s| s.as_bytes().to_vec()).collect();
     out.push(Vec::new());
-    out.extend(hostile());
+    out.extend(hostile(shrink));
     out
 }
 
