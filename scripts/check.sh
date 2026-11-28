@@ -19,8 +19,8 @@ if [[ "${OFM_SKIP_UI:-0}" == "1" ]]; then
 elif command -v xvfb-run >/dev/null 2>&1; then
   # GTK must be initialised on one thread only -> run UI tests single-threaded.
   # Never the real desktop session: no Wayland, no session bus.
-  unset WAYLAND_DISPLAY
-  export DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent
+  . scripts/sandbox-env.sh
+  trap 'rm -rf -- "$OFM_SANDBOX_HOME"' EXIT
   GDK_BACKEND=x11 GSK_RENDERER=cairo NO_AT_BRIDGE=1 \
     xvfb-run -a -s "-screen 0 1600x1000x24" \
     cargo test -p ofm-app -- --test-threads=1
