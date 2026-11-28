@@ -153,6 +153,33 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &MainWindow) {
     win.window.add_controller(controller);
 }
 
+/// `command_line` typing mode: Alt+letter starts the search, and Alt is usually still held for
+/// the next letters. The entry ignores Alt+letter, so type them (text entry, invariant 5; chords
+/// bound to a command were already taken by the dispatcher in the capture phase).
+fn type_with_alt(ctx: &Rc<AppContext>, entry: &gtk::Entry) {
+    let controller = gtk::EventControllerKey::new();
+    let ctx = Rc::downgrade(ctx);
+    let weak = entry.downgrade();
+    controller.connect_key_pressed(move |_c, keyval, _keycode, state| {
+        let (Some(ctx), Some(entry)) = (ctx.upgrade(), weak.upgrade()) else {
+            return gtk::glib::Propagation::Proceed;
+        };
+        let typing = ctx.keymap.borrow().typing;
+        let typed = keys::chord_from_key(keyval, state)
+            .filter(|chord| chord.mods.alt)
+            .and_then(|chord| typed_char(typing, &chord, keyval.to_unicode()));
+        let Some(c) = typed else {
+            return gtk::glib::Propagation::Proceed;
+        };
+        entry.delete_selection();
+        let mut position = entry.position();
+        entry.insert_text(&c.to_string(), &mut position);
+        entry.set_position(position);
+        gtk::glib::Propagation::Stop
+    });
+    entry.add_controller(controller);
+}
+
 /// The character a key press starts a quick search with, if any (pure; unit-tested).
 pub fn typed_char(
     typing: TypingMode,
@@ -250,6 +277,7 @@ impl SearchBar {
         root.append(&caption);
         root.append(&entry);
         view.overlay.add_overlay(&root);
+        type_with_alt(ctx, &entry);
         let bar = Rc::new(SearchBar {
             side: view.side,
             ctx: Rc::downgrade(ctx),
