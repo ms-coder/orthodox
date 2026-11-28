@@ -34,6 +34,12 @@ impl ShortcutConflict {
     pub fn is_function_key(&self) -> bool {
         matches!(self.chord.key, Key::F(_))
     }
+
+    /// Whether the dialog should offer this conflict already ticked: function keys, except the
+    /// desktop's "close window" (taking it away would affect every program).
+    pub fn preselect(&self) -> bool {
+        self.is_function_key() && self.key != "close"
+    }
 }
 
 /// X keysym names with an OFM equivalent (compared ignoring ASCII case).
@@ -255,6 +261,12 @@ mod tests {
         let keys: Vec<&str> = found.iter().map(|c| c.key.as_str()).collect();
         assert_eq!(keys, ["run", "terminal"], "function keys come first");
         assert!(found[0].is_function_key() && !found[1].is_function_key());
+        assert!(found[0].preselect() && !found[1].preselect());
+        let close = ShortcutConflict {
+            key: "close".into(),
+            ..found[0].clone()
+        };
+        assert!(!close.preselect(), "never offer closing windows ticked");
         assert_eq!(found[0].commands, [cmd::PANEL_DRIVE_MENU_RIGHT]);
         assert_eq!(
             without_chords(&system[1].accelerators, &[chord("Alt+F2")]),

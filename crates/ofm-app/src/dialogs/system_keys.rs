@@ -140,7 +140,7 @@ fn row(conflict: &ShortcutConflict) -> gtk::CheckButton {
 
     let check = gtk::CheckButton::new();
     check.set_child(Some(&content));
-    check.set_active(conflict.is_function_key());
+    check.set_active(conflict.preselect());
     check.set_widget_name(&format!(
         "ofm-syskeys-{}-{}-{chord}",
         conflict.schema, conflict.key
