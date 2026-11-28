@@ -192,7 +192,11 @@ pub fn resolve_path_with_origin(
 /// that contains it (`mkdir a/b/c` -> `a`).
 pub fn focus_target(panel_dir: &Path, created: &Path) -> Option<OsString> {
     let rel = created.strip_prefix(panel_dir).ok()?;
-    rel.components().next().map(|c| c.as_os_str().to_owned())
+    match rel.components().next()? {
+        // `../x` leads out of the panel (never onto its `..` row).
+        std::path::Component::Normal(name) => Some(name.to_owned()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -284,6 +288,7 @@ mod tests {
         );
         assert_eq!(focus_target(dir, Path::new("/q/a")), None);
         assert_eq!(focus_target(dir, Path::new("/p")), None);
+        assert_eq!(focus_target(dir, Path::new("/p/../x")), None);
     }
 
     #[test]

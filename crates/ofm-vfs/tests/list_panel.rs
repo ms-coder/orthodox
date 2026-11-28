@@ -214,3 +214,33 @@ fn refresh_is_cancelled_cleanly() {
     assert!(saw_cancelled);
     assert!(!saw_done, "cancelled listing must not emit Done");
 }
+
+/// A command's output may name files through `..` (`find .. -name x`): the rows must keep
+/// meaning the same files for every later step, including those that drop `..` textually.
+#[test]
+fn dotdot_behind_a_symlink_is_resolved_in_list_rows() {
+    let tmp = ofm_testkit::temp::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::create_dir_all(root.join("data/proj/sub")).unwrap();
+    std::fs::create_dir(root.join("work")).unwrap();
+    std::fs::write(root.join("data/proj/x"), "real").unwrap();
+    std::fs::write(root.join("work/x"), "bystander").unwrap();
+    std::os::unix::fs::symlink(root.join("data/proj/sub"), root.join("work/link")).unwrap();
+
+    let (list, ignored) = PanelList::from_paths(
+        "t",
+        Some(root.join("work/link/..")),
+        vec![root.join("work/link/../x"), root.join("data/proj/x")],
+        &CancelToken::new(),
+    )
+    .unwrap();
+
+    assert_eq!(ignored, 0);
+    assert_eq!(list.base, Some(root.join("data/proj")));
+    let rows: Vec<_> = list
+        .entries
+        .iter()
+        .filter_map(|e| e.real_path.clone())
+        .collect();
+    assert_eq!(rows, [root.join("data/proj/x")]);
+}

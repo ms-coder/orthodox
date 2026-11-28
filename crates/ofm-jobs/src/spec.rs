@@ -131,8 +131,8 @@ pub enum JobSpec {
     },
     /// Create a link.
     Link {
-        /// Target (what the link points at); stored verbatim for symlinks (the UI computes
-        /// relative targets with `ops::link::relative_target`).
+        /// Target (what the link points at); stored verbatim for symlinks, except with
+        /// [`LinkKind::SymbolicRelative`] (absolute here, the engine makes it relative).
         target: PathBuf,
         /// Link path to create.
         link: PathBuf,
