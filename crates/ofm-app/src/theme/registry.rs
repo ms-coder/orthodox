@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
-use gtk::gdk;
+use gtk::{gdk, glib};
 use ofm_config::Theme;
 
 use super::SystemColors;
@@ -92,7 +92,13 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &gtk::Window) {
     let sm = adw::StyleManager::default();
     {
         let refresh = Rc::clone(&refresh);
-        sm.connect_dark_notify(move |_| refresh());
+        sm.connect_dark_notify(move |_| {
+            refresh();
+            // The stylesheet may be swapped after this notification (a live switch from a forced
+            // dark theme to Adwaita): read the named colours again once styles are updated.
+            let refresh = Rc::clone(&refresh);
+            glib::idle_add_local_once(move || refresh());
+        });
     }
     {
         let refresh = Rc::clone(&refresh);
