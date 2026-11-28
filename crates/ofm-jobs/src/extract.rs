@@ -139,6 +139,7 @@ pub fn extract_from_reader(
         );
     }
     ctx.set_totals(files, bytes);
+    let dest_dir = &plan::settle_dir(&*ctx.fs(), dest_dir)?;
     plan::ensure_dir(ctx, dest_dir)?;
     warn_if_low_on_space(ctx, dest_dir, bytes);
 

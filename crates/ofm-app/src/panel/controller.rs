@@ -14,6 +14,10 @@
 //! the result is dropped if the load generation changed meanwhile; `Rescan` triggers a `reload`;
 //! `DirGone` navigates to the nearest existing ancestor. Use [`PanelController::focus_name`] /
 //! [`PanelController::reload_and_focus`] after an operation to put the cursor on a new item.
+//!
+//! **`..` in a requested directory** (`ofm link/..`, a typed path, a restored session) is resolved
+//! by the file system on the pool BEFORE it becomes the tab's location (`load`): the tab then
+//! shows, and every command works on, the real directory. It is never removed textually.
 
 use crate::i18n::tr;
 use std::cell::{Cell, Ref, RefCell, RefMut};
@@ -25,6 +29,7 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use ofm_core::panel::{CursorMove, ModelChange, PanelModel};
+use ofm_core::paths::{has_dotdot, resolve_dotdot};
 use ofm_core::{CancelToken, Entry, Location};
 use ofm_vfs::watch::{WatchEvent, WatchHandle, watch_dir};
 use ofm_vfs::{ListEvent, VfsError};
@@ -130,6 +135,8 @@ pub struct PanelController {
     watch: RefCell<Option<WatchState>>,
     watch_epoch: Cell<u64>,
     geometry: Cell<ViewGeometry>,
+    /// A `..` directory is being resolved: a navigation that reloads must not cancel.
+    resolving: Cell<bool>,
     locked: Cell<bool>,
     /// Back/forward history of this tab (F07). T2.3 drives it.
     pub history: RefCell<NavHistory>,
@@ -150,7 +157,10 @@ impl PanelController {
     /// New tab at `loc`. Nothing is listed until [`load`](Self::load) / [`reload`](Self::reload).
     pub fn new(services: Services, loc: Location) -> Rc<Self> {
         let mut history = NavHistory::new();
-        history.visit(loc.clone());
+        // A `..` directory is recorded once `load` knows where it is.
+        if !loc.local_path().is_some_and(has_dotdot) {
+            history.visit(loc.clone());
+        }
         Rc::new(PanelController {
             services,
             model: RefCell::new(PanelModel::new()),
@@ -163,6 +173,7 @@ impl PanelController {
             watch: RefCell::new(None),
             watch_epoch: Cell::new(0),
             geometry: Cell::new(ViewGeometry::default()),
+            resolving: Cell::new(false),
             locked: Cell::new(false),
             history: RefCell::new(history),
             changed: Signal::new(),
@@ -248,8 +259,12 @@ impl PanelController {
     }
 
     // ---- loading ------------------------------------------------------------------------------
-    /// Re-list the current location, keeping selection and cursor name.
+    /// Re-list the current location, keeping selection and cursor name. Nothing to do while a
+    /// navigation is being resolved: it lists afresh, and re-listing the old folder would drop it.
     pub fn reload(self: &Rc<Self>) {
+        if self.resolving.get() {
+            return;
+        }
         let loc = self.location();
         let cursor = self.model().cursor_entry().map(|e| e.name.clone());
         self.load(
@@ -267,6 +282,9 @@ impl PanelController {
     /// locations the watcher does not cover. For local directories prefer
     /// [`focus_name`](Self::focus_name): the watcher already delivers the change.
     pub fn reload_and_focus(self: &Rc<Self>, name: OsString) {
+        if self.resolving.get() {
+            return; // `name` belongs to the folder being left
+        }
         let loc = self.location();
         self.load(
             loc,
@@ -303,7 +321,54 @@ impl PanelController {
 
     /// Navigate to `loc` and list it. Cancels a running listing, bumps the generation, resets the
     /// model and streams the new entries in. Never blocks.
+    ///
+    /// A local `loc` with `..` is resolved on the pool first: until then the tab keeps its old
+    /// location and list (state `Loading`).
     pub fn load(self: &Rc<Self>, loc: Location, opts: LoadOpts) {
+        match loc {
+            Location::Local(path) if has_dotdot(&path) => self.resolve_and_load(path, opts),
+            loc => self.load_as_is(loc, opts),
+        }
+    }
+
+    fn resolve_and_load(self: &Rc<Self>, path: PathBuf, opts: LoadOpts) {
+        self.cancel.borrow().cancel();
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        self.resolving.set(true);
+        self.set_state(LoadState::Loading);
+        let rx = wiring::run_on_pool(&self.services.pool, move |tx| {
+            let _ = tx.send_blocking(resolve_dotdot(&path));
+        });
+        let weak = Rc::downgrade(self);
+        let weak_closed = weak.clone();
+        let mut opts = Some(opts);
+        wiring::attach(
+            rx,
+            move |real| {
+                if let Some(this) = weak.upgrade()
+                    && this.generation.get() == generation
+                    && let Some(opts) = opts.take()
+                {
+                    // An unresolvable path is listed as it is, which reports the error.
+                    this.load_as_is(Location::Local(real), opts);
+                }
+                ControlFlow::Break(())
+            },
+            move || {
+                if let Some(this) = weak_closed.upgrade()
+                    && this.generation.get() == generation
+                    && this.state() == LoadState::Loading
+                {
+                    this.resolving.set(false);
+                    this.set_state(LoadState::Failed(tr("listing aborted").to_owned()));
+                }
+            },
+        );
+    }
+
+    fn load_as_is(self: &Rc<Self>, loc: Location, opts: LoadOpts) {
+        self.resolving.set(false);
         self.cancel.borrow().cancel();
         let token = CancelToken::new();
         *self.cancel.borrow_mut() = token.clone();
@@ -311,7 +376,10 @@ impl PanelController {
         self.generation.set(generation);
 
         let same = *self.location.borrow() == loc;
-        if !opts.skip_history && !same {
+        // An empty history is a tab opened through `..`: its first load (a `reload`, at startup
+        // and for new tabs) records the folder it resolved to.
+        let first = self.history.borrow().entries().is_empty();
+        if first || (!opts.skip_history && !same) {
             self.history.borrow_mut().visit(loc.clone());
         }
         *self.location.borrow_mut() = loc.clone();
@@ -366,6 +434,7 @@ impl PanelController {
 
     /// Cancel a running listing (Esc during loading) and drop its pending events.
     pub fn cancel_load(&self) {
+        self.resolving.set(false);
         self.cancel.borrow().cancel();
         self.generation.set(self.generation.get() + 1);
         if self.state() == LoadState::Loading {
@@ -596,6 +665,9 @@ impl PanelController {
 
     /// The watched directory vanished: go to the nearest existing ancestor.
     fn on_dir_gone(self: &Rc<Self>) {
+        if self.resolving.get() {
+            return; // already leaving
+        }
         let Some(gone) = self.location().local_path().map(PathBuf::from) else {
             return;
         };

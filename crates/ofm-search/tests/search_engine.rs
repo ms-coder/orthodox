@@ -1111,3 +1111,23 @@ fn search_root_must_exist() {
     );
     assert!(matches!(err, Err(SearchError::Root { .. })));
 }
+
+/// A root with `..` behind a symlink: the kernel's folder is searched, and the hits are spelled
+/// without the `..` (anything removing it textually would act on another file).
+#[test]
+fn dotdot_roots_are_resolved_by_the_file_system() {
+    let dir = TempDir::new().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::create_dir_all(root.join("data/proj/sub")).unwrap();
+    std::fs::create_dir(root.join("work")).unwrap();
+    std::fs::write(root.join("data/proj/wanted"), "x").unwrap();
+    std::os::unix::fs::symlink(root.join("data/proj/sub"), root.join("work/link")).unwrap();
+
+    let r = run(with_name(&query_for(&root.join("work/link/..")), "wanted"));
+
+    assert_eq!(r.hits.len(), 1, "{:?}", r.names());
+    assert_eq!(
+        r.hit("wanted").location,
+        ofm_core::Location::Local(root.join("data/proj/wanted"))
+    );
+}

@@ -195,7 +195,8 @@ pub fn mask_expression(text: &str) -> String {
 
 // ---- roots -------------------------------------------------------------------------------------
 
-/// Split the "search in" text at `;` or newlines, resolve `~` and relative items, clean `.`/`..`.
+/// Split the "search in" text at `;` or newlines, resolve `~` and relative items, drop `.` (`..` is the file
+/// system's to resolve; the engine does).
 pub fn parse_roots(text: &str, base: &Path, home: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
     for item in text.split([';', '\n']) {
@@ -567,7 +568,7 @@ mod tests {
             Path::new("/work/p"),
             Path::new("/home/u"),
         );
-        let want: Vec<PathBuf> = ["/etc", "/home/u/src", "/work/p/docs", "/work/x"]
+        let want: Vec<PathBuf> = ["/etc", "/home/u/src", "/work/p/docs", "/work/p/../x"]
             .map(PathBuf::from)
             .into();
         assert_eq!(r, want);

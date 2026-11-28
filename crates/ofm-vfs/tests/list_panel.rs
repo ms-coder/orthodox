@@ -214,3 +214,113 @@ fn refresh_is_cancelled_cleanly() {
     assert!(saw_cancelled);
     assert!(!saw_done, "cancelled listing must not emit Done");
 }
+
+/// A command's output may name files through `..` (`find .. -name x`): the rows must keep
+/// meaning the same files for every later step, including those that drop `..` textually.
+#[test]
+fn dotdot_behind_a_symlink_is_resolved_in_list_rows() {
+    let tmp = ofm_testkit::temp::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::create_dir_all(root.join("data/proj/sub")).unwrap();
+    std::fs::create_dir(root.join("work")).unwrap();
+    std::fs::write(root.join("data/proj/x"), "real").unwrap();
+    std::fs::write(root.join("work/x"), "bystander").unwrap();
+    std::os::unix::fs::symlink(root.join("data/proj/sub"), root.join("work/link")).unwrap();
+
+    let (list, ignored) = PanelList::from_paths(
+        "t",
+        Some(root.join("work/link/..")),
+        vec![root.join("work/link/../x"), root.join("data/proj/x")],
+        &CancelToken::new(),
+    )
+    .unwrap();
+
+    assert_eq!(ignored, 0);
+    assert_eq!(list.base, Some(root.join("data/proj")));
+    let rows: Vec<_> = list
+        .entries
+        .iter()
+        .filter_map(|e| e.real_path.clone())
+        .collect();
+    assert_eq!(rows, [root.join("data/proj/x")]);
+}
+
+/// No row may be the folder a list is built in, or one above it: "select all, delete" on the
+/// output of `ls -a` or `find .` would take that folder with everything in it. The cwd here is a
+/// symlink, so the folder has two spellings and two chains of parents.
+#[test]
+fn neither_the_cwd_nor_a_folder_above_it_is_ever_a_row() {
+    let tmp = ofm_testkit::temp::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let real = root.join("data/proj");
+    std::fs::create_dir_all(real.join("sub")).unwrap();
+    std::fs::write(real.join("f"), "x").unwrap();
+    std::fs::create_dir(root.join("work")).unwrap();
+    std::os::unix::fs::symlink(&real, root.join("work/link")).unwrap();
+    let cwd = root.join("work/link");
+
+    let mut lines: Vec<Vec<u8>> = [
+        ".",
+        "..",
+        "./",
+        "./.",
+        "../",
+        "../..",
+        "sub/..",
+        "sub/../",
+        "sub/../.",
+        "sub/../..",
+        "../link",
+        "../../data/proj",
+        "../../work",
+        "/",
+        "f",
+        "./f",
+        "sub",
+        "sub/.",
+    ]
+    .iter()
+    .map(|s| s.as_bytes().to_vec())
+    .collect();
+    // The same folders by their full names, both spellings (`find "$PWD"`, `pwd -P`).
+    for dir in cwd.ancestors().chain(real.ancestors()) {
+        lines.push(dir.as_os_str().as_encoded_bytes().to_vec());
+    }
+    let paths = ofm_core::panelize::parse_paths(
+        &cwd,
+        &lines.join(&b'\n'),
+        ofm_core::panelize::Delimiter::Newline,
+    );
+
+    let (list, _) =
+        PanelList::from_paths("t", Some(cwd.clone()), paths, &CancelToken::new()).unwrap();
+    let rows: Vec<_> = list
+        .entries
+        .iter()
+        .filter_map(|e| e.real_path.clone())
+        .collect();
+    assert_eq!(rows, [cwd.join("f"), cwd.join("sub")]);
+
+    // Ready rows (search hits: a followed `up -> ..` link reports the root again).
+    let hits = [
+        cwd.clone(),
+        real.clone(),
+        root.join("data"),
+        real.join("sub/.."),
+        real.join("f"),
+    ]
+    .into_iter()
+    .map(|p| {
+        let mut e = ofm_core::Entry::new("x", EntryKind::Dir);
+        e.real_path = Some(p);
+        e
+    })
+    .collect();
+    let list = PanelList::from_entries("t", Some(cwd), hits);
+    let rows: Vec<_> = list
+        .entries
+        .iter()
+        .filter_map(|e| e.real_path.clone())
+        .collect();
+    assert_eq!(rows, [real.join("f")]);
+}

@@ -23,7 +23,7 @@ use crate::context::AppContext;
 use crate::dialogs::password;
 use crate::i18n::tr;
 use crate::jobs::actions::{self, Action};
-use crate::jobs::targets::{Targets, normalize, resolve_path_with_origin};
+use crate::jobs::targets::{Targets, resolve_path_with_origin};
 use crate::jobs::{self, SubmitOpts, ui};
 use crate::navigation::modal;
 use crate::wiring;
@@ -60,7 +60,6 @@ pub fn build_extract(input: &ExtractInput<'_>) -> Result<JobSpec, String> {
     let base = input.archive.parent().unwrap_or(Path::new("/"));
     let dest_dir = resolve_path_with_origin(input.dest_text, input.dest_origin, base, input.home)
         .ok_or_else(|| tr("Enter a destination folder.").to_owned())?;
-    let dest_dir = normalize(&dest_dir);
     Ok(JobSpec::Extract {
         archive: input.archive.to_owned(),
         entries: input
@@ -774,7 +773,9 @@ mod tests {
         }
         // Relative destinations are relative to the archive's folder; blank is refused.
         let spec = build_extract(&input(&names, "../o", &pw)).unwrap();
-        assert!(matches!(spec, JobSpec::Extract { dest_dir, .. } if dest_dir == Path::new("/o")));
+        assert!(
+            matches!(spec, JobSpec::Extract { dest_dir, .. } if dest_dir == Path::new("/data/../o"))
+        );
         assert!(build_extract(&input(&names, "  ", &pw)).is_err());
         assert!(build_extract(&input(&[], "/x", &pw)).is_err());
         let mut silent = input(&names, "/x", &pw);

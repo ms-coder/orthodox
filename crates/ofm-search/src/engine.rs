@@ -22,6 +22,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use async_channel::{Receiver as EventReceiver, Sender as EventSender, TrySendError};
+use ofm_core::paths::resolve_dotdot;
 use ofm_core::{CancelToken, Entry, EntryKind, Location};
 use ofm_viewer::document::Document;
 
@@ -591,7 +592,9 @@ pub(crate) fn stat_roots(roots: &[PathBuf]) -> Result<Vec<RootInfo>, SearchError
                 drop(std::fs::read_dir(p).map_err(root_err)?);
             }
             Ok(RootInfo {
-                path: p.clone(),
+                // Hits are spelled below the real root: a `..` in a hit's path would be read
+                // differently by anything that removes it textually.
+                path: resolve_dotdot(p),
                 md,
                 is_symlink,
             })

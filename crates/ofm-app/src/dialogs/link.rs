@@ -1,5 +1,5 @@
 //! Create-link dialog (T3.3 owns this file; F18, Alt+F6): symbolic (absolute or relative target via
-//! `ofm_jobs::ops::link::relative_target`) or hard link; submits `JobSpec::Link`. Works on the
+//! `LinkKind::SymbolicRelative`) or hard link; submits `JobSpec::Link`. Works on the
 //! item under the cursor; the link path defaults to the other panel's directory.
 
 use std::path::{Path, PathBuf};
@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use ofm_core::{Entry, EntryKind, Location};
-use ofm_jobs::ops::link::relative_target;
 use ofm_jobs::{JobSpec, LinkKind, RunMode};
 
 use crate::context::AppContext;
@@ -56,7 +55,8 @@ pub fn build_link(
     }
     let (stored, kind) = match choice {
         LinkChoice::SymbolicAbsolute => (target.to_path_buf(), LinkKind::Symbolic),
-        LinkChoice::SymbolicRelative => (relative_target(&link, target), LinkKind::Symbolic),
+        // The engine writes the relative text: it needs to know where both folders really are.
+        LinkChoice::SymbolicRelative => (target.to_path_buf(), LinkKind::SymbolicRelative),
         LinkChoice::Hard => (target.to_path_buf(), LinkKind::Hard),
     };
     Ok(JobSpec::Link {
@@ -244,7 +244,11 @@ mod tests {
         );
         assert_eq!(
             link(rel.expect("valid")),
-            ("../x/file".into(), "/a/y/l".into(), LinkKind::Symbolic)
+            (
+                "/a/x/file".into(),
+                "/a/y/l".into(),
+                LinkKind::SymbolicRelative
+            )
         );
         let hard = build_link(t, false, "l", None, base, home, LinkChoice::Hard);
         assert_eq!(
@@ -303,7 +307,7 @@ mod tests {
             LinkChoice::Hard,
         );
         assert_eq!(link(spec.expect("valid")).1, default_link);
-        // Relative target computed from the exact bytes.
+        // A relative link hands the exact bytes to the engine.
         let spec = build_link(
             &target,
             false,
@@ -313,9 +317,10 @@ mod tests {
             home,
             LinkChoice::SymbolicRelative,
         );
-        let (stored, l, _) = link(spec.expect("valid"));
-        assert_eq!(l, default_link);
-        assert_eq!(stored, raw(b"../a/t\xe9"));
+        assert_eq!(
+            link(spec.expect("valid")),
+            (target, default_link, LinkKind::SymbolicRelative)
+        );
     }
 
     #[test]

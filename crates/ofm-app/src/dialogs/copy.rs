@@ -15,12 +15,13 @@ use std::rc::Rc;
 use adw::prelude::*;
 use ofm_core::Location;
 use ofm_core::mask::RenameMask;
+use ofm_core::paths::tidy;
 use ofm_jobs::{ConflictAnswer, CopyOpts, JobSpec, RunMode};
 
 use crate::context::AppContext;
 use crate::i18n::tr;
 use crate::jobs::actions::{self, Action};
-use crate::jobs::targets::{Targets, normalize, resolve_path_with_origin};
+use crate::jobs::targets::{Targets, resolve_path_with_origin};
 use crate::jobs::{self, SubmitOpts, ui};
 use crate::navigation::modal;
 
@@ -70,7 +71,7 @@ pub fn build_transfer(input: &TransferInput<'_>) -> Result<JobSpec, String> {
     let dest_dir = if rename {
         input
             .src_dir
-            .map(normalize)
+            .map(tidy)
             .ok_or_else(|| tr("Items in archives and lists cannot be renamed.").to_owned())?
     } else {
         resolve_path_with_origin(
@@ -108,7 +109,7 @@ pub fn build_transfer(input: &TransferInput<'_>) -> Result<JobSpec, String> {
         return Err(tr("The name is unchanged.").to_owned());
     }
     // Same folder and same resulting name = the item would be copied onto itself.
-    if input.src_dir.map(normalize).as_deref() == Some(dest_dir.as_path()) {
+    if input.src_dir.map(tidy).as_deref() == Some(dest_dir.as_path()) {
         let clash = input
             .names
             .iter()
