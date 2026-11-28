@@ -21,8 +21,11 @@
 //! - Terminal editors from F4 (M5, `editor.terminal_editors`) run through
 //!   [`TerminalHandle::run_program`]: their own VTE widget and child process with the exact
 //!   argv (no line typed into the shell, so it works for every shell, quoting-free).
-//! - Keys: while the VTE widget has focus only the `global` keymap section is consulted
-//!   (see OWNERSHIP.md "M4 lead follow-ups"); everything else goes to the shell.
+//! - Keys: Ctrl+O gives the VTE the focus (unless the command line holds text). While it has the
+//!   focus only the `global` keymap section is consulted (see OWNERSHIP.md "M4 lead
+//!   follow-ups"); everything else goes to the shell. With the focus on the command line in the
+//!   terminal view only `cmdline.*` and `global` commands run: no panel command acts on hidden
+//!   panels.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -153,6 +156,14 @@ impl TerminalHandle {
         }
     }
 
+    /// Give the keyboard to the shell (unless a command line is being composed): what
+    /// `app.terminal_toggle` does after [`show`](Self::show).
+    fn focus_shell(&self) {
+        if let Some(ui) = self.ui.borrow().as_ref() {
+            ui.focus_shell();
+        }
+    }
+
     /// Show the panels again over the terminal.
     pub fn hide(&self) {
         match self.ui.borrow().as_ref() {
@@ -204,6 +215,7 @@ pub fn install_commands(reg: &mut CommandRegistry) {
             h.hide();
         } else {
             h.show();
+            h.focus_shell();
         }
     });
 }

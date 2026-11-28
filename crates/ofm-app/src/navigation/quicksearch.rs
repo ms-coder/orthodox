@@ -133,7 +133,9 @@ pub fn install_ui(ctx: &Rc<AppContext>, win: &MainWindow) {
         };
         let focus_is_text = gtk::prelude::GtkWindowExt::focus(&window)
             .is_some_and(|f| f.is::<gtk::Editable>() || f.is::<gtk::TextView>());
-        if ctx.modal_open() || focus_is_text {
+        // No quick search while the terminal covers the panels.
+        let hidden = crate::terminal::handle(&ctx).is_some_and(|t| t.is_visible());
+        if ctx.modal_open() || focus_is_text || hidden {
             return gtk::glib::Propagation::Proceed;
         }
         let Some(chord) = keys::chord_from_key(keyval, state) else {

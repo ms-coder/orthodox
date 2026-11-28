@@ -483,6 +483,17 @@ impl TerminalUi {
         self.maybe_sync();
     }
 
+    /// After Ctrl+O the keys belong to the shell; a half-composed command line keeps them.
+    pub(crate) fn focus_shell(&self) {
+        let composing = self.ctx.upgrade().is_some_and(|c| c.cmdline_has_text());
+        if !composing {
+            match self.program.borrow().as_ref() {
+                Some(program) => program.grab_focus(),
+                None => self.term.grab_focus(),
+            };
+        }
+    }
+
     /// [`super::TerminalHandle::run_program`]: run `argv` (exact words, no shell) in a fresh
     /// VTE widget that takes the shell view's place until the program exits; the panels come
     /// back then. `on_error` gets the message when the program cannot be started.
@@ -607,7 +618,9 @@ impl TerminalUi {
     /// Show the panels again over the terminal.
     pub(crate) fn hide(&self) {
         let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
-        let focus_in_terminal = focus.is_some_and(|f| f.is_ancestor(&self.term));
+        let focus_in_terminal = focus.is_some_and(|f| {
+            f == *self.term.upcast_ref::<gtk::Widget>() || f.is_ancestor(&self.term)
+        });
         self.slot.set_visible(false);
         self.panels.set_visible(true);
         if focus_in_terminal && let Some(ctx) = self.ctx.upgrade() {

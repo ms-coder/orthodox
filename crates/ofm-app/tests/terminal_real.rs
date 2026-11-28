@@ -58,13 +58,18 @@ fn center(s: &Shot) -> usize {
     set.len()
 }
 
-/// Type text into the focused widget (the VTE) and press Enter afterwards.
-fn type_line(s: &Running, text: &str) {
+/// Type text into the focused widget.
+fn type_text(s: &Running, text: &str) {
     let out = s.x(
         "xdotool",
         &["type", "--delay", "40", "--clearmodifiers", "--", text],
     );
     assert!(out.status.success(), "xdotool type failed");
+}
+
+/// Type text into the focused widget and press Enter afterwards.
+fn type_line(s: &Running, text: &str) {
+    type_text(s, text);
     s.keys(&["Return"]);
 }
 
@@ -120,6 +125,55 @@ fn typed_command_creates_file_in_panel_dir() {
         wait_until(Duration::from_secs(15), || made.exists()),
         "typed command did not create {made:?}"
     );
+}
+
+/// In the terminal view the keys belong to the shell: a panel chord (Ctrl+S) does not act on
+/// the hidden panels, later typing is not lost, Tab completes in the shell, and Ctrl+O brings
+/// the panels back with the keyboard on them.
+#[test]
+fn panel_chords_in_the_terminal_view_reach_the_shell() {
+    if !tools_available() || !bash_available() {
+        return;
+    }
+    let s = Running::launch(CONFIG);
+    s.keys(&["ctrl+o"]);
+    let ready = wait_until(Duration::from_secs(20), || center(&s.shot()) >= 3);
+    assert!(ready, "shell prompt never appeared in the terminal");
+
+    // Ctrl+S is XOFF for the tty, Ctrl+Q resumes; as panel commands they would be quick search
+    // and quick view.
+    s.keys(&["ctrl+s", "ctrl+q"]);
+    let made = s.left.join("after_ctrl_s");
+    type_line(&s, "touch after_ctrl_s");
+    assert!(
+        wait_until(Duration::from_secs(15), || made.exists()),
+        "typing after Ctrl+S did not reach the shell"
+    );
+
+    type_text(&s, "touch su");
+    s.keys(&["Tab"]);
+    type_line(&s, "completed");
+    let completed = s.left.join("sub/completed");
+    assert!(
+        wait_until(Duration::from_secs(15), || completed.exists()),
+        "Tab did not complete in the shell"
+    );
+
+    // A command run from the command line leaves the focus there, panels still hidden.
+    s.keys(&["ctrl+o", "t", "r", "u", "e", "Return", "ctrl+s"]);
+    let from_line = s.left.join("fromline");
+    type_line(&s, "touch fromline");
+    assert!(
+        wait_until(Duration::from_secs(15), || from_line.exists()),
+        "typing after Ctrl+S was lost with the command line focused"
+    );
+
+    // Back on the panels the keys act on them again: `..`, sub -> enter it.
+    s.keys(&["ctrl+o", "Home", "Down", "ctrl+Next"]);
+    let (session, s) = s.quit();
+    let panel = &session.panels[0];
+    let path = panel.tabs[panel.active_tab].path_buf().expect("tab path");
+    assert_eq!(path, s.left.join("sub"));
 }
 
 /// Entering a subdirectory in the panel feeds a `cd` into the idle shell (ADR-0003 sync):

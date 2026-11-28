@@ -614,11 +614,15 @@ impl Session {
                 doc_id,
                 done,
                 complete,
+                error,
             } if doc_id == current => {
                 let refresh = {
                     let mut st = self.st.borrow_mut();
                     st.index_done = done;
                     st.index_complete = complete;
+                    if error.is_some() {
+                        st.notice = error;
+                    }
                     if complete {
                         st.total_lines = st.counts.lock().ok().and_then(|c| c.total_lines());
                     }

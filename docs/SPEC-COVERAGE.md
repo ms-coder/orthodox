@@ -15,7 +15,7 @@ All 130 command ids in `ofm-core/src/commands.rs` have a registered handler. Pat
 | F07 | done | ofm-app/src/dialogs/hotlist.rs, navigation/history.rs | `back_forward_and_truncate`, `round_trip_with_non_utf8_bookmark` | none found |
 | F08 | done | ofm-app/src/navigation/mount.rs | `spec_gap_behaviours` (drive menu rows, mount failure message) | "Trash" entry is the home trash only; mounting a real device is a manual check |
 | F09 | done | ofm-app/src/navigation/goto.rs | `keys_enter_dir_and_go_up`, `t23_commands_have_handlers_and_keys_in_far_and_tc` | none found |
-| F10 | done | ofm-app/src/navigation/selection.rs, dialogs/mask.rs | `selection_semantics`, `space_marks_on_an_empty_line_and_types_otherwise` | No Shift+Left/Right |
+| F10 | done | ofm-app/src/navigation/selection.rs, dialogs/mask.rs | `selection_semantics`, `space_marks_on_an_empty_line_and_types_otherwise`, `shift_left_right_extend_by_columns` | Shift+Left/Right act in multi-column (brief) views only, like Left/Right |
 | F11 | done | ofm-app/src/cmdline/ | `typed_text_appears_and_plain_cd_navigates`, `history_stepping_restores_the_draft` | none found (Ctrl+Shift+E for history-next, as SPEC now says) |
 | F12 | done | ofm-app/src/terminal/ | `shell_cd_moves_panel`, `panel_navigation_syncs_shell_cwd` | cwd sync only for bash/zsh/fish |
 | F13 | done | ofm-app/src/dialogs/copy.rs, ofm-jobs/src/copy.rs | `shift_f6_renames_in_place`, `copy_applies_rename_masks` | none found |

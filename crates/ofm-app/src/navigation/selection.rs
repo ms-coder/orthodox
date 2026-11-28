@@ -29,6 +29,9 @@ pub fn install_commands(reg: &mut CommandRegistry) {
     reg.register(cmd::SELECT_EXTEND_DOWN, |ctx| {
         extend(ctx, |_| CursorMove::By(1))
     });
+    // Like Left/Right: by columns, nothing in a single-column layout.
+    reg.register(cmd::SELECT_EXTEND_LEFT, |ctx| extend_column(ctx, -1));
+    reg.register(cmd::SELECT_EXTEND_RIGHT, |ctx| extend_column(ctx, 1));
     reg.register(cmd::SELECT_EXTEND_PAGE_UP, |ctx| {
         extend(ctx, |rows| CursorMove::Page { rows, pages: -1 });
     });
@@ -53,6 +56,15 @@ pub fn install_commands(reg: &mut CommandRegistry) {
     reg.register(cmd::SELECT_RESTORE, |ctx| {
         ctx.active_controller().mutate(|m| m.restore_selection());
     });
+}
+
+fn extend_column(ctx: &Rc<AppContext>, columns: i32) {
+    if ctx.active_controller().geometry().columns > 1 {
+        extend(ctx, |rows_per_column| CursorMove::Column {
+            rows_per_column,
+            columns,
+        });
+    }
 }
 
 fn extend(ctx: &Rc<AppContext>, mv: impl FnOnce(u32) -> CursorMove) {
