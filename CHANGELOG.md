@@ -18,6 +18,13 @@ First release candidate. Changes since the first packaged build (0.1.0).
 - While GNOME's high contrast is on, Far Blue and Commander Light are drawn like Adwaita; the
   chosen theme is kept. The file lists re-measure their rows when GNOME's large text is on
 
+### GNOME shortcuts
+
+- On GNOME, OFM asks once whether to remove the desktop shortcuts that take keys from it, and can
+  restore them (`Ctrl+Alt+K`, Options menu)
+- `[general] inhibit_system_shortcuts` is now off by default, so GNOME no longer shows its
+  permission question
+
 ### Fixed
 
 - `Space` marks files only while the command line is empty and the panels are visible;

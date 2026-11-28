@@ -133,6 +133,27 @@ Compare by name, size and time (default), by name, by name and size, or by conte
 - `Alt+F1` and `Alt+F2` open the drive menu for the left and right panel.
 - `Ctrl+D` opens the hotlist. `Ctrl+Shift+D` adds the current folder.
 
+### GNOME shortcuts
+
+GNOME keeps some keys for itself, for example `Alt+F2` (run a command), `Alt+F7`, `Alt+F8` and
+`Alt+F10` (move, resize and maximize a window). Those keys never reach OFM.
+
+The first time you start OFM on GNOME, it lists the shortcuts that clash with your key preset:
+the key, what GNOME does with it and what OFM does with it. Function keys are already ticked.
+
+- **Keep GNOME shortcuts** (also `Enter` and `Esc`) changes nothing.
+- **Change selected** removes the ticked keys from GNOME's settings. Other keys of the same
+  action stay. This changes your whole desktop, for every program, until you undo it.
+
+OFM asks only once. `Ctrl+Alt+K` (menu **Options**, **System shortcuts**) opens the list again.
+
+To undo, open the list and choose **Restore GNOME shortcuts**. A setting you have changed
+yourself in the meantime is left as it is, and OFM tells you its earlier value. The earlier
+values are saved in `~/.local/state/ofm/system-shortcuts.toml`; without OFM, reset the keys in
+GNOME **Settings**, **Keyboard**, **View and Customize Shortcuts**.
+
+Custom shortcuts that you added in GNOME Settings are not checked.
+
 ## Themes and file highlighting
 
 Three themes ship: **Far Blue** (default), **Commander Light** and **Adwaita**
@@ -231,7 +252,7 @@ Common settings:
 
 ```toml
 [general]
-inhibit_system_shortcuts = true  # ask the desktop for Alt+F2 and similar keys while OFM has the focus
+inhibit_system_shortcuts = false # true: ask the desktop for its keys while OFM has the focus
 
 [keymap]
 preset = "far"          # far, tc or mc
@@ -314,10 +335,9 @@ Viewer and desktop:
 - The viewer search ignores case for ASCII letters only (regular expressions excepted).
   Text that the file's encoding cannot represent is never found. A regular-expression match
   longer than 64 KiB that crosses a 1 MiB boundary of the file can be missed.
-- GNOME owns keys such as `Alt+F2`. OFM asks for them while its window has the focus; the
-  desktop may ask you once, and `Super+Esc` gives them back. With
-  `[general] inhibit_system_shortcuts = false`, or on a desktop without this feature,
-  OFM does not get them.
+- GNOME owns keys such as `Alt+F2`; see [GNOME shortcuts](#gnome-shortcuts). As an alternative,
+  `[general] inhibit_system_shortcuts = true` asks for them only while OFM has the focus; GNOME
+  shows a permission question, and `Super+Esc` gives the keys back.
 - The interface is in English only.
 - `mc` key sequences such as `Ctrl+X Q` do not exist; those actions use single keys.
 
@@ -339,6 +359,7 @@ Always available in the main window.
 |---|---|---|
 | Ctrl+, | Preferences | `app.preferences` |
 | Ctrl+J | Jobs view | `app.jobs` |
+| Ctrl+Alt+K | System shortcuts | `app.system_shortcuts` |
 | Ctrl+O | Show/hide panels (full terminal) | `app.terminal_toggle` |
 | Ctrl+Alt+R | Reload configuration | `app.reload_config` |
 | Ctrl+Alt+T | Next theme | `app.theme_next` |
@@ -524,6 +545,7 @@ Always available in the main window.
 |---|---|---|
 | Ctrl+, | Preferences | `app.preferences` |
 | Ctrl+J | Jobs view | `app.jobs` |
+| Ctrl+Alt+K | System shortcuts | `app.system_shortcuts` |
 | Ctrl+O | Show/hide panels (full terminal) | `app.terminal_toggle` |
 | Ctrl+Alt+R | Reload configuration | `app.reload_config` |
 | Ctrl+Alt+T | Next theme | `app.theme_next` |
@@ -712,6 +734,7 @@ Always available in the main window.
 |---|---|---|
 | Ctrl+, | Preferences | `app.preferences` |
 | Ctrl+J | Jobs view | `app.jobs` |
+| Ctrl+Alt+K | System shortcuts | `app.system_shortcuts` |
 | Ctrl+O | Show/hide panels (full terminal) | `app.terminal_toggle` |
 | Ctrl+Alt+R | Reload configuration | `app.reload_config` |
 | Ctrl+Alt+T | Next theme | `app.theme_next` |
