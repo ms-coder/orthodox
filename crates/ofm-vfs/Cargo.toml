@@ -15,6 +15,8 @@ thiserror.workspace = true
 rustix = { version = "1.1.6", features = ["fs"] }
 notify = "8"
 tracing.workspace = true
+# Wall-clock times inside archives (the DOS time of a zip entry) are read in the local zone.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Archive backends (ADR-0008); all pure Rust or vendored C, no system -dev packages.
 zip = { version = "9", default-features = false, features = [
     "aes-crypto",
