@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use ofm_config::{Config, Keymap, Theme};
-use ofm_core::{Mods, cmd};
+use ofm_core::cmd;
 
 use crate::context::AppContext;
 use crate::dispatch::CommandRegistry;
@@ -88,7 +88,7 @@ pub fn reset_fkey_modifiers(ctx: &AppContext) {
         .get::<ChromeState>()
         .and_then(|s| s.fkeybar.borrow().clone());
     if let Some(bar) = bar {
-        bar.set_mods(Mods::default());
+        bar.reset_mods();
     }
 }
 

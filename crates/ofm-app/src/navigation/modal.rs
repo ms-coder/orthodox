@@ -157,9 +157,13 @@ pub fn present_over(
         _guard: ctx.enter_modal(),
     });
     let weak_stack = Rc::downgrade(&stack);
+    let weak_ctx = Rc::downgrade(ctx);
     dialog.connect_closed(move |_| {
         if let Some(stack) = weak_stack.upgrade() {
             stack.remove(id);
+        }
+        if let Some(ctx) = weak_ctx.upgrade() {
+            crate::chrome::reset_fkey_modifiers(&ctx);
         }
     });
     // Every dialog resolves its keys through the keymap's `dialog` section itself: libadwaita
@@ -167,7 +171,7 @@ pub fn present_over(
     // (see `dispatch::install_key_controller`).
     dispatch::install_key_controller(dialog, ctx, WindowKind::Dialog);
     // The dialog takes the key releases, so the F-key bar would keep showing the labels of the
-    // modifiers held when it was opened (Shift+F8).
+    // modifiers held when it was opened (Shift+F8); closing it resets again.
     crate::chrome::reset_fkey_modifiers(ctx);
     // Hook for the theme's dialog colours (`theme::css`).
     dialog.add_css_class("ofm-dialog");
