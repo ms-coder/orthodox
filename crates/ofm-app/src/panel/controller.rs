@@ -363,7 +363,10 @@ impl PanelController {
         self.generation.set(generation);
 
         let same = *self.location.borrow() == loc;
-        if !opts.skip_history && !same {
+        // An empty history is a tab opened through `..`: its first load (a `reload`, at startup
+        // and for new tabs) records the folder it resolved to.
+        let first = self.history.borrow().entries().is_empty();
+        if first || (!opts.skip_history && !same) {
             self.history.borrow_mut().visit(loc.clone());
         }
         *self.location.borrow_mut() = loc.clone();
