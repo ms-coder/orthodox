@@ -843,10 +843,7 @@ impl FindWindow {
             .borrow()
             .as_ref()
             .map_or_else(|| tr("Search results").to_owned(), title_for);
-        let base = {
-            let roots = self.last_roots.borrow();
-            (roots.len() == 1).then(|| roots[0].clone())
-        };
+        let roots = self.last_roots.borrow().clone();
         let weak = Rc::downgrade(self);
         let ctx2 = Rc::clone(&ctx);
         panelize::panelize_hits(
@@ -854,7 +851,7 @@ impl FindWindow {
             self.run.model().shared(),
             only,
             title,
-            base,
+            roots,
             move |outcome| {
                 search::notify(&ctx2, &panelize::hits_message(&outcome));
                 if let Some(t) = weak.upgrade()

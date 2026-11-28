@@ -29,17 +29,18 @@ use crate::vfs::{Caps, ListEvent, ReadSeek, SpaceInfo, Vfs};
 
 const BATCH: usize = 512;
 
-/// The folder a list is built in and every folder above it, by identity `(dev, ino)`: both as the
+/// The folders a list is built in (command cwd, search roots) and every folder above them, by
+/// identity `(dev, ino)`: both as a
 /// path is spelled (a symlinked cwd included) and where the file system really has it. A list row
 /// must never be one of them: "select all, delete" would take the folder with everything in it.
 #[derive(Default)]
 struct Protected(HashSet<(u64, u64)>);
 
 impl Protected {
-    /// Does file I/O (worker threads); `None` protects nothing and does none.
-    fn of(base: Option<&Path>) -> Self {
+    /// Does file I/O (worker threads); no folders protect nothing and do none.
+    fn of<'a>(folders: impl IntoIterator<Item = &'a Path>) -> Self {
         let mut ids = HashSet::new();
-        if let Some(base) = base {
+        for base in folders {
             let real = std::fs::canonicalize(base).ok();
             for dir in base
                 .ancestors()
@@ -87,8 +88,29 @@ impl PanelList {
         base: Option<PathBuf>,
         entries: Vec<Entry>,
     ) -> Self {
-        let mut seen = std::collections::HashSet::new();
         let protected = Protected::of(base.as_deref());
+        Self::build(title.into(), base, &protected, entries)
+    }
+
+    /// [`from_entries`](Self::from_entries) for the hits of a search below `roots`: no row is any
+    /// of the roots or a folder above one (followed links lead back there: `r1/up -> ..` finds
+    /// `r1/up/r1`). The names are relative to the root when there is only one. Worker threads.
+    pub fn from_search(title: impl Into<String>, roots: &[PathBuf], entries: Vec<Entry>) -> Self {
+        let base = match roots {
+            [one] => Some(one.clone()),
+            _ => None,
+        };
+        let protected = Protected::of(roots.iter().map(PathBuf::as_path));
+        Self::build(title.into(), base, &protected, entries)
+    }
+
+    fn build(
+        title: String,
+        base: Option<PathBuf>,
+        protected: &Protected,
+        entries: Vec<Entry>,
+    ) -> Self {
+        let mut seen = std::collections::HashSet::new();
         let entries = entries
             .into_iter()
             .filter_map(|mut e| {
@@ -103,7 +125,7 @@ impl PanelList {
             })
             .collect();
         PanelList {
-            title: title.into(),
+            title,
             base,
             entries,
         }

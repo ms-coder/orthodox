@@ -1131,3 +1131,51 @@ fn dotdot_roots_are_resolved_by_the_file_system() {
         ofm_core::Location::Local(root.join("data/proj/wanted"))
     );
 }
+
+/// Followed links lead back to the roots (`r1/up -> ..` finds `r1/up/r1`): panelized, such a row
+/// would let "select all, delete" take a whole root. With several roots too.
+#[test]
+fn a_panelized_search_never_lists_a_root_or_a_folder_above_one() {
+    let dir = TempDir::new().unwrap();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let roots = [base.join("r1"), base.join("r2")];
+    for r in &roots {
+        std::fs::create_dir(r).unwrap();
+        std::fs::write(r.join("file"), "x").unwrap();
+    }
+    std::os::unix::fs::symlink("..", roots[0].join("up")).unwrap();
+    let r = run(SearchQuery {
+        roots: roots.to_vec(),
+        follow_symlinks: true,
+        match_dirs: true,
+        ..SearchQuery::default()
+    });
+    let found = |p: &Path| {
+        r.hits
+            .iter()
+            .any(|h| h.entry.real_path.as_deref() == Some(p))
+    };
+    assert!(found(&roots[0].join("up/r1")) && found(&roots[0].join("up/r2")));
+
+    let rows = r.hits.iter().filter_map(Hit::to_list_entry).collect();
+    let list = ofm_vfs::list::PanelList::from_search("t", &roots, rows);
+
+    let protected: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|r| r.ancestors())
+        .map(Path::to_path_buf)
+        .collect();
+    for row in &list.entries {
+        let path = row.real_path.as_deref().unwrap();
+        // A symlink row is only the link; anything else is judged by where it really is.
+        if !std::fs::symlink_metadata(path).unwrap().is_symlink() {
+            let real = std::fs::canonicalize(path).unwrap();
+            assert!(!protected.contains(&real), "{path:?} is {real:?}");
+        }
+    }
+    assert!(
+        list.entries
+            .iter()
+            .any(|e| e.real_path == Some(roots[0].join("file")))
+    );
+}

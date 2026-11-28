@@ -102,7 +102,7 @@ pub fn panelize_hits(
     hits: Arc<RwLock<Vec<Hit>>>,
     only: Option<Vec<usize>>,
     title: String,
-    base: Option<PathBuf>,
+    roots: Vec<PathBuf>,
     done: impl FnOnce(Outcome) + 'static,
 ) {
     let rx = wiring::run_on_pool(&ctx.services.pool, move |tx| {
@@ -121,8 +121,8 @@ pub fn panelize_hits(
             (entries, left_out)
         };
         // A typed search root may contain `..`; the hits are spelled below the real folder.
-        let base = base.map(|b| resolve_dotdot(&b));
-        let list = PanelList::from_entries(title, base, entries);
+        let roots: Vec<PathBuf> = roots.iter().map(|r| resolve_dotdot(r)).collect();
+        let list = PanelList::from_search(title, &roots, entries);
         let _ = tx.send_blocking((list, left_out));
     });
     let weak = Rc::downgrade(ctx);
